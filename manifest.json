@@ -6,6 +6,10 @@
   "UniqueID": "Ayulog.StardewGallery",
   "EntryDll": "StardewGallery.dll",
   "MinimumApiVersion": "4.5.2",
+  "MinimumGameVersion": "1.6.15",
+  "UpdateKeys": [
+    "GitHub:StardewGallery/StardewGallery"
+  ],
   "Dependencies": [
     {
       "UniqueID": "spacechase0.GenericModConfigMenu",
