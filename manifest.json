@@ -2,7 +2,7 @@
   "Name": "Stardew Gallery",
   "Author": "Ayulog",
   "Version": "1.0.0",
-  "Description": "Browse and replay the currently active NPC heart events in a gallery.",
+  "Description": "Browse the currently active NPC heart events, understand their requirements and progress gaps, and safely preview/replay supported events.",
   "UniqueID": "Ayulog.StardewGallery",
   "EntryDll": "StardewGallery.dll",
   "MinimumApiVersion": "4.5.2",
