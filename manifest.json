@@ -1,7 +1,7 @@
 {
   "Name": "Stardew Gallery",
   "Author": "Ayulog",
-  "Version": "2.0.5",
+  "Version": "2.0.6",
   "Description": "Browse current NPC heart events, understand their requirements, and safely replay unlocked events in their intended scene environment.",
   "UniqueID": "Ayulog.StardewGallery",
   "EntryDll": "StardewGallery.dll",
