@@ -1,8 +1,8 @@
 # Stardew Gallery / 星露谷画廊
 
-本分支为 **2.6.0-dev.3 角色外观兼容开发版**：跟随当前 NPC 外观，适配 DDFC 大立绘、Scale Up 小人及 Portraiture 高清/动态肖像，并提供读取失败时的回退显示。Mud 组合已获用户正常反馈；Portraiture 隔离检查通过，实际美术包仍待游戏实测。详见 [开发记录](docs/TASK_2.6.0_APPEARANCE.md)。下方 2.5.0 链接仍指向已发布稳定版。
+本分支为 **2.6.0-dev.4 角色外观兼容开发版**：跟随当前 NPC 外观，适配 DDFC 大立绘、Scale Up 小人及 Portraiture 高清/动态肖像，并提供读取失败时的回退显示。dev.4修复临时失败后的元数据/肖像恢复，识别普通季节肖像与大图配置不匹配的情况。Mud及Overgrown／Earthy当前组合已获用户正常反馈，新增修复待实测。详见 [开发记录](docs/TASK_2.6.0_APPEARANCE.md)。下方 2.5.0 链接仍指向已发布稳定版。
 
-This branch contains **2.6.0-dev.3**, with current NPC appearances, DDFC portrait sizing, Scale Up sprite placement, Portraiture HD/animated portraits and fallback visuals. The Mud combination received positive in-game feedback. Portraiture isolated checks passed; real portrait packs still need in-game acceptance. The 2.5.0 links below still point to the stable release.
+This branch contains **2.6.0-dev.4**, with current NPC appearances, DDFC portrait sizing, Scale Up sprite placement, Portraiture HD/animated portraits and fallback visuals. It fixes recovery after temporary metadata/image errors and recognizes native-size portraits when HD metadata no longer matches. The current Mud and Overgrown/Earthy combinations received positive feedback; the new fixes await in-game acceptance. The 2.5.0 links below still point to the stable release.
 
 Copyright (C) 2026 Ayulog. Licensed under the GNU General Public License v3.0.
 
