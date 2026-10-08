@@ -14,23 +14,10 @@
 - Harmony 由 SMAPI 提供，本 Mod 发布包不单独捆绑该库。
 - 发布内容包含本项目制作的 UI 与宣传素材，不重新分发其他玩家 Mod 的代码或素材。
 
-## Bundled libraries / 随包依赖
+## Runtime dependencies / 运行时依赖
 
-These existing runtime dependencies are distributed unmodified. Their licenses are included in `licenses/` in the source tree and release archive. / 以下既有运行时依赖未经修改，许可文本随源码和安装包放在 `licenses/` 内。
+This build uses the game and SMAPI libraries installed by the player and does not bundle third-party runtime libraries. The retired history database and its SQLite dependencies have been removed. Existing player databases are left untouched.
 
-The upstream SQLitePCLRaw notice is preserved in full and also describes optional providers. This package uses e_sqlite3; it does not include SQLCipher or OpenSSL. / SQLitePCLRaw上游声明全文保留，其中还介绍了可选提供程序。本包使用e_sqlite3，不包含SQLCipher或OpenSSL。
+本版引用玩家已安装的游戏和 SMAPI 程序库，不捆绑第三方运行时库。已删除停用历史数据库功能及其 SQLite 依赖，玩家已有数据库文件保持原样。
 
-| Component / 组件 | Version / 版本 | Copyright / 版权 | License / 许可 |
-| --- | --- | --- | --- |
-| Microsoft.Data.Sqlite | 8.0.10 | .NET Foundation and Contributors; Microsoft Corporation | MIT, `licenses/Microsoft.Data.Sqlite-LICENSE.txt` |
-| SQLitePCLRaw.core, bundle_e_sqlite3, provider.e_sqlite3, lib.e_sqlite3 | 2.1.6 | Copyright 2014-2023 SourceGear, LLC | Apache-2.0, `licenses/SQLitePCLRaw-LICENSE.txt` and `licenses/SQLitePCLRaw-NOTICE.txt` |
-| SQLite native engine / 原生引擎 | Supplied by SQLitePCLRaw.lib.e_sqlite3 2.1.6 | SQLite authors / SQLite 作者 | Public domain / 公有领域 |
-
-Sources / 来源:
-
-- Microsoft.Data.Sqlite: https://github.com/dotnet/efcore/tree/4315fa43c9573671f8f5be21497d59f9c99cd829
-- SQLitePCLRaw: https://github.com/ericsink/SQLitePCL.raw/tree/v2.1.6
-- SQLite public-domain dedication: https://www.sqlite.org/copyright.html
-
-Stardew Gallery 2.6.0 source is available at https://github.com/StardewGallery/StardewGallery/tree/v2.6.0 under the included GNU GPL v3.0. / 星露谷画廊2.6.0源码见对应版本标签，使用随包GNU GPL v3.0许可。
-
+Stardew Gallery source is available at https://github.com/StardewGallery/StardewGallery under the included GNU GPL v3.0. / 星露谷画廊源码见项目仓库，使用随包 GNU GPL v3.0 许可。
