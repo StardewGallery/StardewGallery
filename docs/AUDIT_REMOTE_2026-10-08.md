@@ -6,7 +6,7 @@
 
 重新 fetch 并独立 clone 了 https://github.com/StardewGallery/StardewGallery；远端 main、v2.8.0 均为 `f30e6019be8adf7ee460f70d9a7520cdae43936f`。最新正式版发布于 2026-09-21 12:53:34（北京时间），截至本轮审计 GitHub open issues 返回空列表。没有 issue 不代表没有缺陷。
 
-原工作区有大量未提交修改，已保留。本报告审计远端正式基线和实际发布包；本地 Unreleased 的修复不计入正式版。审计用副本在 `D:/Workspace/Projects/StardewMods/.audit-workspaces/Stardew-Gallery-20261008`，生产源码保持干净；其他三个模块副本仅用于隔离审计夹具。没有修改产品代码、安装 MOD、提交、推送或发布，没有读取玩家存档或启动游戏。
+原工作区有大量未提交修改，已保留。本报告审计远端正式基线和实际发布包；本地 Unreleased 的修复不计入正式版。审计副本位于集合目录的 `.audit-workspaces/Stardew-Gallery-20261008`，生产源码保持干净；其他三个模块副本仅用于隔离审计夹具。没有修改产品代码、安装 MOD、提交、推送或发布，没有读取玩家存档或启动游戏。
 
 目前确认 **11 项远端缺陷：2 项 P1、8 项 P2、1 项 P3**。P1 涉及真实进度或回放安全，应先修；P2 涉及播放、分类、查询或交互；P3 为少见异常文件的恢复缺陷。下文给出触发条件与证据层级，不能将隔离检查写成游戏内验收。
 
