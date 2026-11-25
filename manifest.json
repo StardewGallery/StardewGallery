@@ -1,7 +1,7 @@
 {
   "Name": "Stardew Gallery",
   "Author": "Ayulog",
-  "Version": "2.11.0",
+  "Version": "2.12.0",
   "Description": "Collect NPC heart stories, look up story prerequisites, and revisit experienced stories with replay photos and covers.",
   "UniqueID": "Ayulog.StardewGallery",
   "EntryDll": "StardewGallery.dll",

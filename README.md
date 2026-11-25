@@ -4,13 +4,13 @@
 
 *宣传插画由 AI 生成 / Promotional artwork generated with AI*
 
-> **最新发布版本 2.11.0**：全流程重制为复古烫金皮质回忆手账（左下双态三书签、拟真整页翻书、六幅四季昼夜漫步景窗与防剧透火漆信封）；新增双级“可偶遇”线索、每日清晨偶遇轻提示与原版社交页偶遇徽章；支持单周目平行分支（If 线）自动开放、本事件内联 `$q` 重选、`fork` 路线切换与一键暂停隐框定格观景；支持静默自动留影、配偶婚礼留念卡与跨档珍藏时刻；扩充近 60 项 Stardew Valley 1.6.15 只读确定性 `GameStateQuery`（含递归 `ANY`）及 **HD Portraits** 外观兼容。升级说明详见 [2.11.0 版本说明](docs/RELEASE_2.11.0_NOTES.md)。
+> **最新发布版本 2.12.0**：延续皮质回忆手账全套体验并聚焦实机质感与整合包支持——将角色相册景窗全面升级为 **12 幅 `96×68` 四季昼夜原生像素地平线**（脱离小数缩放按原版 `4x` 整像素绘制，彻底消除小人挤压变形，复用原版漫步/专属休闲动作与雨雪绿雨花瓣萤火虫粒子）；新增**剧场立绘实时对比**（回放时单按 `V` 或右上角按钮切换“美化 / 原版”，长按 `> 220ms` 切入并保持“左原版｜右美化”半屏分割对比）；新增**三级模组户口、去壳归并与首页动态分卷书架**、**后台控制事件双重折叠**，以及 **`Data/mail` 真假信件分离、配方/建筑/怪物/任务可读名与 `SpriteFont` 缺字防崩保护**（同步 12 种语言 643 键）。升级说明详见 [2.12.0 版本说明](docs/RELEASE_2.12.0_NOTES.md)。
 >
-> **Latest Release 2.11.0**: Full leather-bound story journal overhaul (three two-state bottom ribbon bookmarks, whole-page book turning, six seasonal/day-night strolling scenic windows, and wax-seal envelopes); adds two-tier Encounter Clues with optional morning HUD hints and vanilla Social tab clue badges; unlocks single-playthrough Parallel Branches (If-routes), in-scene `$q` choice re-prompting, `fork` route switching, and Pause & Hide UI scenic freeze; adds Silent Auto-Memento, spouse Wedding Mementos, and cross-save Treasured Moments; expands 1.6.15 deterministic read-only `GameStateQuery` coverage (including recursive `ANY`) and **HD Portraits** support. See the [2.11.0 Release Notes](docs/RELEASE_2.11.0_NOTES.md) for details.
+> **Latest Release 2.12.0**: Upgrades the leather-bound story journal with **12 native `96×68` seasonal/day-night pixel-art horizons** (detached from fractional book scaling to draw unscaled `4x` vanilla sprite stroll/hobby animations and vanilla `WeatherDebris` / `4x` rain, green rain, and firefly particles with zero squashing); adds **Real-Time Theater Portrait Comparison** (tap `V` or HUD button to toggle Modded/Vanilla, or hold `> 220ms` for sticky side-by-side Split compare); introduces **Three-Tier Mod Provenance, Name Cleaning & Dynamic Volume Shelf**, **Dual-Check Background Controller Event Folding**, and **readable `Data/mail` / recipe / building / monster / quest names plus `SpriteFont` missing-glyph safety** (643 keys across all 12 languages). See the [2.12.0 Release Notes](docs/RELEASE_2.12.0_NOTES.md) for details.
 
 Copyright (C) 2026 Ayulog. Licensed under the GNU General Public License v3.0.
 
-[中文说明](#中文) · [English](#english) · [下载 / Download 2.11.0](https://github.com/StardewGallery/StardewGallery/releases/tag/v2.11.0) · [更新日志 / Changelog](CHANGELOG.md)
+[中文说明](#中文) · [English](#english) · [下载 / Download 2.12.0](https://github.com/StardewGallery/StardewGallery/releases/tag/v2.12.0) · [更新日志 / Changelog](CHANGELOG.md)
 
 ---
 
@@ -38,22 +38,22 @@ Flip through a leather-bound story journal, inspect plain-language conditions, e
 - **皮质手账三书签与拟真翻页**
   - 全流程统一承载于摊开的皮质手账大书，左下悬挂三枚彩色丝带书签随时切换：**村民相册**、**故事索引**与**珍藏时刻**。
   - 主书页采用左右**整页拟真翻书**（支持点击折角翻页箭头、鼠标滚轮、`PageUp` / `PageDown` 与手柄肩键 `LB` / `RB`，配翻书音效），自动记住所在页码与焦点。
-- **村民相册、满收集金星与双级“可偶遇”线索**
-  - 自动整理原版与扩展 Mod 的 NPC 好感故事；首页显示清晰的 `已收 / 总数` 故事节点进度（前序互斥的平行路线算作同一节点，单周目不卡满收集），集齐后点亮**星露谷原生金星徽章**。
+- **村民相册、动态分卷书架与双级“可偶遇”线索**
+  - 自动整理原版与扩展 Mod 的 NPC 好感故事（自动折叠无对白且无可见演出的后台控制事件）；当存在非原版模组角色时，首页右页顶部提供**内嵌羊皮纸分卷选择器**（支持中英文及拼音快筛，纯原版存档自动隐藏）；首页显示清晰的 `已收 / 总数` 故事节点进度（前序互斥的平行路线算作同一节点，单周目不卡满收集），集齐后点亮**星露谷原生金星徽章**。
   - 提供**今日可偶遇**（长期条件及当日季节、星期、天气均已吻合，仅待合适时间前往现场）与**线索就绪**（长期条件已满足，等待季节/星期/天气）双级徽章提示，支持可选的**每日清晨偶遇轻提示**、**原版社交页偶遇角标**（悬停提示、点击直达相册），并在故事索引提供内嵌手账下拉筛选与一键快捷筛选。
-  - 角色相册左页配备随**四季、昼夜与雨/雪/绿雨天气**动态变化的景窗与**平缓左右草地漫步＋面向玩家待机**小人；卡片默认采用 `心数/关系阶段 · 地点` 命名（支持自定义名称），未真实经历的无封面故事呈现**羊皮纸火漆信封**卡面（区分“未观看”与“未解锁”），已解锁故事自动提取主角首句**代表台词签注**（未解锁严防剧透）。
+  - 角色相册左页配备 **12 幅 `96×68` 四季昼夜（春夏秋冬 × 白昼/黄昏/星夜）原生像素地平线景窗**，脱离外层书本小数缩放按游戏原版 **`4x` 整像素对齐**绘制景窗、`WeatherDebris` 与 `4x` 雨雪绿雨萤火虫粒子，以及**原版行走/专属休闲动作＋脚底阴影**（消除挤压变形）；卡片默认采用 `心数/关系阶段 · 地点` 命名（支持自定义名称），未真实经历的无封面故事呈现**羊皮纸火漆信封**卡面（区分“未观看”与“未解锁”），已解锁故事自动提取主角首句**代表台词签注**（未解锁严防剧透）。
 - **直观的 1.6.15 条件清单与前置跳转**
-  - 覆盖 41 种原版传统事件前置（含 `a X Y` 入口格坐标展示）及 **Stardew Valley 1.6.15 纯只读确定性内置 `GameStateQuery`（GSQ）**（支持带引号参数与递归 `ANY` / `!ANY` 复合子句），逐条标出“已满足 / 未满足 / 无法判断”，与游戏原生判定保持一致。
-  - 点击条件中的前置事件或 `Data/TriggerActions` 标记可直接多级跳转查看详情并按原路径返回；随机或第三方自定义查询如实标为未知，绝不执行外部动作探测。
-- **安全回放、分支（If 线）鉴赏与剧场控制**
+  - 覆盖 41 种原版传统事件前置（含 `a X Y` 入口格坐标展示）及 **Stardew Valley 1.6.15 纯只读确定性内置 `GameStateQuery`（GSQ）**（支持带引号参数与递归 `ANY` / `!ANY` 复合子句）；只读区分 `Data/mail` 真实信件标题与后台隐藏剧情节点，补齐物品、配方、建筑、怪物、任务及 `Custom_` 地点可读名，逐条标出“已满足 / 未满足 / 无法判断”。
+  - 点击条件中的前置事件或 `Data/TriggerActions` 标记可直接多级跳转查看详情并按原路径返回；随机或第三方自定义查询如实标为未知（剥离冗长 `UniqueID` 前缀），绝不执行外部动作探测。
+- **安全回放、立绘对比、分支（If 线）鉴赏与剧场控制**
   - 支持回放已经历的好感故事；当同一角色的互斥平行事件已真实经历其中一条时，同组错过的路线自动作为**平行分支（If 线）**开放安全鉴赏（不写入真实 `eventsSeen`）；也可开启“**一键解锁全部**”临时浏览全部可回放内容。
   - 回放期间自动切入所需的季节画面、时间与原版天气（含从正向 GSQ 条件提取），临时遮蔽本事件已答过的内联 `$q` 选项以便重温不同对话回应，并支持在详情页切换同事件 **`fork` 子分支路线**；结束、跳过或中断后完整恢复回放前状态并禁止回放中保存。
-  - 支持 **1x / 2x / 4x 倍速**、可选普通对话自动推进（遇选项自动停下）、无操作**自动淡出控制条**、过场**配乐（BGM）曲名显示**，以及一键**暂停并隐藏对话框定格观景**（期间仍可按截图键抓拍）。
+  - 支持 **1x / 2x / 4x 倍速**、可选的 **`2x / 4x` 普通对话自动推进**（遇选项自动停下）、无操作**自动淡出控制条**、过场**配乐（BGM）曲名显示**、一键**暂停并隐藏对话框定格观景**（期间仍可按截图键抓拍），以及**剧场立绘实时对比**（默认 `V` 键或右上角对比按钮：单按切换“美化 / 原版”，长按 `> 220ms` 切入并保持“左原版｜右美化”半屏分割同框对比，再单按恢复美化，兼容 CP / HD Portraits / Portraiture / DDFC）。
 - **静默自动留影、婚礼留念卡与珍藏时刻**
   - 默认开启**静默自动留念**（可在 GMCM 关闭）：在正常游玩自然触发尚未留存照片的剧情、村民婚礼或首次回放无封面故事时，待画面稳定后静默生成首张无 UI 剧照设为初始封面（不播快门声、不弹提示条）。
   - 与村民举行婚礼时自动生成置顶的**婚礼留念卡**（记录结婚年月日，仅作留影珍藏不提供回放，也不计入未婚角色分母）；在详情页可将喜爱的故事加入收藏，跨角色汇聚于**珍藏时刻**书签页；桌面端剧照页支持一键**打开本地文件夹**。
 - **静态来源追溯、外观兼容与社交页直达**
-  - 详情页与前置页直接展示**静态定义来源**（涵盖 `Data/Events`、`Data/TriggerActions` 规则及 `fork` / `switchEvent` 分支子脚本的原版或 CP / AliveNpcs 提供者与其他声明者）。
+  - 通过三级户口与 `CleanModName` 去壳归并统一首页分卷书架与故事索引“来源”筛选，并在详情页与前置页直接展示**静态定义来源**（涵盖 `Data/Events`、`Data/TriggerActions` 规则及 `fork` / `switchEvent` 分支子脚本的原版或 CP / AliveNpcs 提供者与其他声明者）；可在 GMCM 开启“在故事索引中显示后台控制事件”进行只读排查。
   - 自动兼容 Content Patcher、**Portraiture**、**DDFC**、**HD Portraits** 与 **Scale Up Unofficial**；在原版游戏菜单“**社交**”页将鼠标悬停或手柄聚焦于村民并按画廊键（默认 `G`），即可直达该村民相册，按返回键无缝回到原社交页位置与焦点。
   - 键鼠、手柄与 Steam Deck 同等支持（Steam 屏幕键盘支持中文输入，中文界面搜索支持全拼/首字母拼音），内置全部 12 种官方语言。
 
@@ -75,7 +75,7 @@ Flip through a leather-bound story journal, inspect plain-language conditions, e
 3. 通过 SMAPI 启动游戏。
 
 **可选依赖：**
-- **Generic Mod Config Menu (GMCM)**：安装后可在游戏设置菜单中直接配置打开画廊键、倍速键、截图键、暂停观景键、静默自动留念、每日清晨偶遇轻提示、原版社交页偶遇角标、普通事件回放、对话自动推进、回档风险提示与调试诊断。未安装时也可直接编辑模组目录下的 `config.json`。
+- **Generic Mod Config Menu (GMCM)**：安装后可在游戏设置菜单中直接配置打开画廊键、倍速键、截图键、暂停观景键、立绘对比键（默认 `V`）、展示后台控制事件、静默自动留念、每日清晨偶遇轻提示、原版社交页偶遇角标、普通事件回放、对话自动推进、回档风险提示与调试诊断。未安装时也可直接编辑模组目录下的 `config.json`。
 - **角色美化框架**：无需为了画廊专门安装任何美化前置。已安装 Portraiture、DDFC、HD Portraits 或 Scale Up 时画廊会自动按只读方式适配；加载异常时会自动回退到普通肖像或默认占位图标。
 
 ### 从旧版本更新
@@ -92,7 +92,7 @@ Flip through a leather-bound story journal, inspect plain-language conditions, e
 
 - **打开画廊与社交页直达**：平时按 `G` 键，或打开游戏菜单“收藏”页点击左侧标签下方的画廊图标；在游戏菜单“**社交**”页指向某位已认识村民时按 `G` 可直达其个人相册，按 `B` / `Esc` 无缝返回原社交页。
 - **书签切换与翻书**：点击左下三枚彩色书签（或用手柄方向键移至左下书签按 `A`）切换“村民相册 / 故事索引 / 珍藏时刻”；使用底部翻页箭头、滚轮、`PageUp` / `PageDown` 或手柄 `LB` / `RB` 整页翻阅。搜索框按回车先列出候选并聚焦首项，再按回车或 `A` 打开。
-- **剧场控制与留影**：回放时按倍速键（手柄默认 `RB`）切换 `1x / 2x / 4x`；按暂停观景键（默认键盘 `H` 或手柄右摇杆按下）暂停推进并隐藏对话框与控制条；按 `F8`、手柄 `LB` 或点击相机图标手动抓拍无 UI 剧照，在详情页点击缩略图管理封面或打开本地目录。
+- **剧场控制与留影**：回放时按倍速键（手柄默认 `RB`）切换 `1x / 2x / 4x`；按暂停观景键（默认键盘 `H` 或手柄右摇杆按下）暂停推进并隐藏对话框与控制条；按 `V` 或点击右上角立绘对比按钮单按切换“美化 / 原版”立绘，**长按 `> 220ms`** 切入并保持“左原版｜右美化”半屏分割对比（再次单按恢复美化）；按 `F8`、手柄 `LB` 或点击相机图标手动抓拍无 UI 剧照，在详情页点击缩略图管理封面或打开本地目录。
 - **卸载模组**：直接删除 `Mods/StardewGallery` 文件夹即可（完全不污染存档资产；如需留存剧照、自定义命名与收藏记录，请提前备份 `event-photos/` 与 `user-data/`）。
 
 ### 来源追溯说明
@@ -121,7 +121,7 @@ dotnet run --project Checks/StardewGallery.Checks.csproj -c Release
 dotnet run --project PersistenceChecks/StardewGallery.PersistenceChecks.csproj -c Release
 ```
 
-Windows 上可用一条命令依次运行构建、两套检查、SMAPI 运行时检查和打包：`pwsh tools/Verify-Local.ps1 -GamePath "<游戏目录>"`。2.11.0 的验证与升级说明见 [2.11.0 版本说明](docs/RELEASE_2.11.0_NOTES.md)。
+Windows 上可用一条命令依次运行构建、两套检查、SMAPI 运行时检查和打包：`pwsh tools/Verify-Local.ps1 -GamePath "<游戏目录>"`。2.12.0 的验证与升级说明见 [2.12.0 版本说明](docs/RELEASE_2.12.0_NOTES.md)。
 
 ### 许可证
 
@@ -138,22 +138,22 @@ Windows 上可用一条命令依次运行构建、两套检查、SMAPI 运行时
 - **Three-Bookmark Leather Journal & Whole-Page Book Turning**
   - Every view is unified inside a `1672×941` open leather journal with three pixel-art bottom-left ribbon bookmarks: **Villager Albums**, **Story Index**, and **Treasured Moments**.
   - Main spreads use whole-page book turning (click page arrows, scroll the mouse wheel, press `PageUp` / `PageDown`, or use controller `LB` / `RB` shoulder buttons with native page-flip audio), remembering your exact page and focus when navigating deeper and returning.
-- **Villager Albums, Gold Stars & Two-Tier Encounter Clues**
-  - Organizes base-game and modded NPC heart stories by villager; the overview displays `Collected / Total` story node progress (mutually exclusive sibling branches count as a single node so single-playthrough saves are never locked out of completion) and lights up Stardew's **native gold star** when complete.
+- **Villager Albums, Dynamic Volume Shelf & Two-Tier Encounter Clues**
+  - Organizes base-game and modded NPC heart stories by villager (folding silent background controller events out of albums and denominators); adds an embedded parchment **Volume Selector** (with pinyin search) on the overview spread whenever modded villager volumes are present (auto-hidden on pure vanilla saves). The overview displays `Collected / Total` story node progress (mutually exclusive sibling branches count as a single node so single-playthrough saves are never locked out of completion) and lights up Stardew's **native gold star** when complete.
   - Highlights unseen stories with two-tier encounter badges—**Available Today** (long-term requirements plus today's season, day, and weather all match) and **Ready for Timing** (long-term requirements met, waiting on season/day/weather)—paired with optional **Morning Encounter Hints**, **Social Tab Clue Badges** (hover for spoiler-free tips or click to jump to their album), and in-book parchment filter dropdowns plus a one-click **Encounter Clues** filter in the Story Index.
-  - Character albums feature a dynamic **4-season, day/dusk/night, and rain/snow/green-rain scenic window** with gentle left-right meadow stroll + front-facing idle pauses, readable `Hearts/Stage · Location` card titles (plus custom names), parchment wax-seal envelopes for unseen stories without photos, and anti-spoiler protagonist **Story Quotes** on unlocked cards.
+  - Character albums feature **12 hand-crafted `96×68` seasonal and day/night pixel horizons** (`Spring / Summer / Fall / Winter × Day / Dusk / Night`) rendered at **unscaled integer `4x` pixel zoom** detached from fractional book scaling with vanilla `WeatherDebris` / `4x` `rainTexture` weather & firefly particles and vanilla `AnimatedSprite` meadow stroll + upright hobby animations (no squashed faces). Unseen coverless stories use crimson/amber parchment wax-seal envelopes while unlocked cards display `Hearts/Stage · Location` titles (or custom names) and anti-spoiler protagonist **Story Quotes**.
 - **1.6.15 Plain-Language Conditions & Prerequisite Links**
-  - Translates 41 legacy event preconditions (including explicit `(X, Y)` entry tile coordinates) and **Stardew Valley 1.6.15 deterministic read-only `GameStateQuery` (GSQ)** rules (including quoted arguments and recursive `ANY` / `!ANY` clauses) into clear checklists aligned with native 1.6.15 evaluation.
-  - Click positive prerequisite event IDs or `Data/TriggerActions` markers to inspect multi-level dependencies and step back cleanly; random or third-party queries are honestly marked as unknown without invoking external actions.
-- **Safe Replay, Parallel Branch Appreciation & Theater Controls**
+  - Translates 41 legacy event preconditions (including explicit `(X, Y)` entry tile coordinates) and **Stardew Valley 1.6.15 deterministic read-only `GameStateQuery` (GSQ)** rules (including quoted arguments and recursive `ANY` / `!ANY` clauses); distinguishes real `Data/mail` letter titles from internal story flags and resolves readable names for items, recipes, buildings, monsters, quests, and `Custom_` locations.
+  - Click positive prerequisite event IDs or `Data/TriggerActions` markers to inspect multi-level dependencies and step back cleanly; random or third-party queries are honestly marked as unknown (with verbose `UniqueID` prefixes trimmed) without invoking external actions.
+- **Safe Replay, Portrait Compare, Parallel Branch Appreciation & Theater Controls**
   - Replay seen heart stories, enjoy **Parallel Branch (If-Route)** cutscenes automatically unlocked once you have experienced a mutually exclusive sibling route in your save (without writing to your real `eventsSeen`), or toggle **Unlock All** for temporary gallery-wide browsing.
   - Replays apply required seasonal visuals, time, and vanilla weather (extracted from both legacy preconditions and positive GSQ clauses), temporarily mask in-scene answered `$q` dialogue IDs so choices can be re-experienced, and offer an on-page **`fork` sub-route selector**—while blocking saves and restoring your exact player/world snapshot afterward.
-  - Includes **1x / 2x / 4x** playback speed, optional auto-advance dialogue (pausing at choices), **auto-fading HUD controls**, readable **BGM track titles**, and a **Pause & Hide UI** scenic freeze hotkey (`H` / Right Stick click) for clean framing and screenshots.
+  - Includes **1x / 2x / 4x** playback speed, optional **`2x / 4x`** auto-advance dialogue (pausing at choices), **auto-fading HUD controls**, readable **BGM track titles**, a **Pause & Hide UI** scenic freeze hotkey (`H` / Right Stick click), and **Real-Time Theater Portrait Comparison** (tap `V` or the HUD compare button to toggle Modded vs. Vanilla, or hold `> 220ms` for sticky side-by-side Split compare; compatible with CP, HD Portraits, Portraiture, and DDFC).
 - **Silent Auto-Memento, Wedding Mementos & Treasured Moments**
   - **Silent Auto-Memento** (on by default in GMCM) quietly captures a clean, UI-free initial cover photo when you naturally experience an uncovered story or villager wedding—or replay an uncovered scene—without shutter sound or intrusive banners.
   - Celebrated marriages create a pinned **Wedding Memento Card** in your spouse's album (recording the wedding year, season, and day for full-size photo viewing without risky state-machine replay or inflating unmarried denominators). Mark **Favorite Stories** on any detail page to gather them alongside wedding Polaroids in **Treasured Moments**, and click **Open Folder** in the photo manager on desktop OSes.
 - **Static Mod Sources, Cosmetic Support & Social Tab Shortcut**
-  - Inspect static providers and override declarations across `Data/Events`, `Data/TriggerActions` rules, and `fork` / `switchEvent` branch sub-scripts for vanilla XNB, Content Patcher, and AliveNpcs packs.
+  - Uses three-tier provenance (`ModProvenanceService`) and `CleanModName` normalization to keep the overview Volume Selector and Story Index source filter consistent, displaying static providers and override declarations across `Data/Events`, `Data/TriggerActions` rules, and `fork` / `switchEvent` branch sub-scripts (with optional GMCM `ShowControllerEvents` to inspect folded controller scripts read-only).
   - Works seamlessly with Content Patcher, **Portraiture**, **DDFC**, **HD Portraits**, and **Scale Up Unofficial**. Hover or controller-select a met villager on the vanilla **Social** tab and press `G` to jump straight into their album, then press `B` / `Esc` to return to the exact Social scroll position and focus.
   - Full keyboard/mouse, controller, and Steam Deck support (Steam on-screen keyboard Chinese input + pinyin search), localized in all 12 official game languages.
 
@@ -175,7 +175,7 @@ Discoverable entries are organized into four roles (pure movement transitions an
 3. Launch the game through SMAPI.
 
 **Optional Mods:**
-- **Generic Mod Config Menu (GMCM)**: Configure gallery, speed, screenshot, and scenic-pause keybinds, silent auto-memento, morning encounter hints, vanilla Social tab clue badges, ordinary event replay, dialogue auto-advance, rollback warnings, and debug diagnostics in-game. Without GMCM, edit `config.json` directly.
+- **Generic Mod Config Menu (GMCM)**: Configure gallery, speed, screenshot, scenic-pause, and portrait-compare (`V` by default) keybinds, show background controller events, silent auto-memento, morning encounter hints, vanilla Social tab clue badges, ordinary event replay, dialogue auto-advance (`2x / 4x`), rollback warnings, and debug diagnostics in-game. Without GMCM, edit `config.json` directly.
 - **Cosmetic Frameworks**: None are required. Portraiture, DDFC, HD Portraits, and Scale Up Unofficial are supported read-only with automatic fallback to standard portraits if an asset fails to load.
 
 ### Updating from Older Versions
@@ -192,7 +192,7 @@ Close the game and back up `Mods/StardewGallery`. Extract the new version into a
 
 - **Open Gallery & Social Shortcut**: Press `G` (default) during gameplay, click the gallery button below the side tabs on the Collections page, or press `G` while pointing at a villager on the vanilla **Social** tab to jump directly to their album (`B` / `Esc` returns to the Social tab).
 - **Bookmarks & Page Turning**: Click the three colored ribbons at the bottom-left of the book (or move down/left on a controller and press `A`) to switch between **Villager Albums**, **Story Index**, and **Treasured Moments**. Flip whole pages via the bottom arrows, mouse wheel, `PageUp` / `PageDown`, or controller `LB` / `RB`. Pressing Enter in search focuses the first match without immediately opening it.
-- **Theater Controls & Photos**: During replay, cycle `1x / 2x / 4x` speed (`RB` by default), press `H` or Right Stick click to pause & hide all UI for scenic framing, and press `F8`, `LB`, or the camera button to capture clean photos. Click the detail thumbnail to manage covers or open the local folder.
+- **Theater Controls & Photos**: During replay, cycle `1x / 2x / 4x` speed (`RB` by default), press `H` or Right Stick click to pause & hide all UI for scenic framing, tap `V` or the portrait-compare HUD button to toggle Modded/Vanilla portraits or **hold `> 220ms`** for sticky side-by-side Split compare (tap again to exit), and press `F8`, `LB`, or the camera button to capture clean photos. Click the detail thumbnail to manage covers or open the local folder.
 - **Uninstall**: Delete `Mods/StardewGallery` (no custom furniture or save-entity assets are ever injected into your save; back up `event-photos/` and `user-data/` if you wish to keep your photos, custom names, and favorites).
 
 ### Event Sources
@@ -221,7 +221,7 @@ dotnet run --project Checks/StardewGallery.Checks.csproj -c Release
 dotnet run --project PersistenceChecks/StardewGallery.PersistenceChecks.csproj -c Release
 ```
 
-On Windows, one command runs the build, both check suites, SMAPI runtime checks, and packaging: `pwsh tools/Verify-Local.ps1 -GamePath "<game folder>"`. For 2.11.0 details and update notes, see the [2.11.0 Release Notes](docs/RELEASE_2.11.0_NOTES.md).
+On Windows, one command runs the build, both check suites, SMAPI runtime checks, and packaging: `pwsh tools/Verify-Local.ps1 -GamePath "<game folder>"`. For 2.12.0 details and update notes, see the [2.12.0 Release Notes](docs/RELEASE_2.12.0_NOTES.md).
 
 ### License
 
