@@ -79,11 +79,12 @@ internal static class GallerySpreadLayout
 
     // Story index (symmetric spread).
     internal static (int X, int Y, int Width, int Height) IndexSearchBounds => (168, 148, 568, 48);
+    internal const int IndexDropdownCount = 6;
     internal static (int X, int Y, int Width, int Height) IndexFilterBounds(int row)
     {
-        if ((uint)row >= 5)
+        if ((uint)row >= IndexDropdownCount)
             throw new ArgumentOutOfRangeException(nameof(row));
-        return (168, 264 + row * 68, 568, 52);
+        return (168, 244 + row * 58, 568, 48);
     }
     internal static (int X, int Y, int Width, int Height) IndexClueBounds => (168, 610, 568, 58);
     internal static (int X, int Y, int Width, int Height) IndexCountBounds => (168, 692, 350, 46);
@@ -97,6 +98,8 @@ internal static class GallerySpreadLayout
     }
 
     // Treasured moments: 2x2 on each page; each card = title plaque + framed 16:9 photo.
+    internal static (int X, int Y, int Width, int Height) MomentsHeaderNoteBounds => (168, 98, 420, 38);
+    internal static (int X, int Y, int Width, int Height) MomentsViewToggleBounds => (1152, 96, 344, 42);
     internal static (int X, int Y, int Width, int Height) MomentPhotoBounds(int slot)
     {
         if ((uint)slot >= 8)

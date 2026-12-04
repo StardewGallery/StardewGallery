@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using StardewGallery;
 
+JukeboxChecks.Run();
 AppearanceChecks.Run();
 if (args.Contains("--appearance")) return;
 // --stage1 / --stage2 / --stage3 / --stage4 run every in-memory check (including the 1.6 GSQ, replay environment,

@@ -4,6 +4,23 @@ internal static class ConditionCoverageChecks
 {
     internal static void Run(Func<string, string[]> splitArguments)
     {
+        Check(SafeGameQuery.UnknownReasonKey("SEASON spring, TRUE") is null, "supported GSQ");
+        foreach (var (query, reason) in new[]
+        {
+            ("IS_EVENT, !!SEASON", "invalid"), ("RANDOM 0.5, !!SEASON", "invalid"),
+            ("IS_EVENT,,TRUE", "invalid"), ("IS_EVENT, \"TRUE\"", "invalid"),
+            ("Mod.Custom, RANDOM 0.5", "random"), ("IS_EVENT, RANDOM 0.5", "random"),
+            ("IS_EVENT, Mod.Custom", "query-custom"), ("IS_EVENT", "query-unsupported")
+        })
+            Check(SafeGameQuery.UnknownReasonKey(query) == "event-detail.unknown." + reason, query);
+        string nested = "TRUE";
+        for (int i = 0; i <= SafeGameQuery.MaxAnyDepth; i++)
+        {
+            nested = "ANY \"" + nested.Replace("\"", "\\\"") + "\"";
+            string? reason = SafeGameQuery.UnknownReasonKey(nested);
+            Check(i < SafeGameQuery.MaxAnyDepth ? reason is null : reason == "event-detail.unknown.query-unsupported",
+                $"ANY nesting level {i + 1}: {reason}");
+        }
         ConditionParser parser = new(key => key.Split('/'), splitArguments);
         ConditionEvaluator evaluator = new();
         ConditionEvaluationContext absent = new(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);

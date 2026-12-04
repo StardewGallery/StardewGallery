@@ -10,10 +10,11 @@ internal sealed class GalleryQueryMenu : IClickableMenu, IGallerySearchMenu
 {
     private const int LogicalWidth = GalleryDrawing.MenuWidth, LogicalHeight = GalleryDrawing.MenuHeight;
     private const int VisibleRows = GallerySpreadLayout.IndexRowsPerPage;
-    private const int SearchId = 1000, ResetFilterId = 1002, FilterBase = 1100, FilterCount = 6, RowBase = 2000;
+    private const int SearchId = 1000, ResetFilterId = 1002, FilterBase = 1100, FilterCount = GallerySpreadLayout.IndexDropdownCount + 1, RowBase = 2000;
     private const int DropdownMaxVisible = 7, DropdownItemHeight = 44;
 
-    private static readonly string[] FilterFields = ["kind", "npc", "location", "source", "state", "encounter"];
+    private static readonly int[] FilterIds = [1100, 1101, 1102, 1103, 1104, 1106, 1105];
+    private static readonly string[] FilterFields = ["kind", "npc", "location", "source", "state", "bgm", "encounter"];
 
     private sealed record FilterChoice(string? Id, string Label);
 
@@ -48,11 +49,11 @@ internal sealed class GalleryQueryMenu : IClickableMenu, IGallerySearchMenu
     private string lastDropdownSearch = "";
 
     public bool IsSearchSelected => search.Selected || dropdownSearch?.Selected == true;
-    internal bool IsDropdownOpen => dropdownOpen && dropdownChoices is not null && dropdownFilterRow is >= 0 and < 5;
+    internal bool IsDropdownOpen => dropdownOpen && dropdownChoices is not null && dropdownFilterRow is >= 0 and < GallerySpreadLayout.IndexDropdownCount;
     internal int OpenDropdownRow => IsDropdownOpen ? dropdownFilterRow : -1;
 
     private static Rectangle SearchBounds => GalleryBookChrome.ToRect(GallerySpreadLayout.IndexSearchBounds);
-    private static Rectangle FilterRowBounds(int i) => i == 5
+    private static Rectangle FilterRowBounds(int i) => i == GallerySpreadLayout.IndexDropdownCount
         ? GalleryBookChrome.ToRect(GallerySpreadLayout.IndexClueBounds)
         : GalleryBookChrome.ToRect(GallerySpreadLayout.IndexFilterBounds(i));
     private static Rectangle CountBannerBounds => GalleryBookChrome.ToRect(GallerySpreadLayout.IndexCountBounds);
@@ -79,7 +80,9 @@ internal sealed class GalleryQueryMenu : IClickableMenu, IGallerySearchMenu
                 context.Pinyin,
                 defaultStoryTitle: entry => context.CardTitle(entry),
                 clueFor: context.EventClue,
-                includeControllerEvents: context.ShowControllerEvents);
+                includeControllerEvents: context.ShowControllerEvents,
+            bgmCueFor: entry => GalleryMusicNames.ExtractCueId(entry.Resolved),
+            bgmTitleFor: cue => GalleryMusicNames.ResolveCueTitle(cue) ?? cue, isUnlocked: context.IsStoryUnlocked);
             return (built, Math.Min(1f, 30f / built.Rows.Select(row => GalleryDrawing.MeasureStringSafe(Game1.smallFont, row.DisplayTitle + row.Characters + row.Location).Y)
                 .Append((float)Game1.smallFont.LineSpacing).Max()));
         });
@@ -247,7 +250,7 @@ internal sealed class GalleryQueryMenu : IClickableMenu, IGallerySearchMenu
         {
             if (FilterRowBounds(i).Contains(x, y))
             {
-                Focus(FilterBase + i);
+                Focus(FilterIds[i]);
                 ActivateFilterRow(i);
                 if (IsDropdownOpen)
                 {
@@ -480,8 +483,9 @@ internal sealed class GalleryQueryMenu : IClickableMenu, IGallerySearchMenu
         {
             DeselectSearch();
             int focused = currentlySnappedComponent?.myID ?? FilterBase;
-            int row = focused >= FilterBase && focused < FilterBase + 5 ? focused - FilterBase : 0;
-            Focus(FilterBase + row);
+            int row = Array.IndexOf(FilterIds, focused);
+            if (row < 0 || row >= GallerySpreadLayout.IndexDropdownCount) row = 0;
+            Focus(FilterIds[row]);
             OpenDropdown(row);
             if (IsDropdownOpen)
             {
@@ -582,7 +586,7 @@ internal sealed class GalleryQueryMenu : IClickableMenu, IGallerySearchMenu
         if (id == GalleryBookChrome.PrevPageComponentId) { TurnPage(-1); return; }
         if (id == GalleryBookChrome.NextPageComponentId) { TurnPage(1); return; }
         if (id >= RowBase) { OpenRow((id - RowBase) / 2); return; }
-        if (id >= FilterBase && id < FilterBase + FilterCount) { ActivateFilterRow(id - FilterBase); return; }
+        if (id >= FilterBase && id < FilterBase + FilterCount) { ActivateFilterRow(Array.IndexOf(FilterIds, id)); return; }
         if (id == SearchId) { GalleryTextBox.SelectForInput(search); return; }
         if (id == ResetFilterId && state.Filter != new QueryFilter())
         {
@@ -595,9 +599,9 @@ internal sealed class GalleryQueryMenu : IClickableMenu, IGallerySearchMenu
 
     internal void ActivateFilterRow(int filterIndex)
     {
-        if (filterIndex == 5)
+        if (filterIndex == GallerySpreadLayout.IndexDropdownCount)
         {
-            StepInlineFilter(5, 1);
+            StepInlineFilter(filterIndex, 1);
             return;
         }
         if (dropdownFilterRow == filterIndex)
@@ -610,7 +614,7 @@ internal sealed class GalleryQueryMenu : IClickableMenu, IGallerySearchMenu
 
     internal void OpenDropdown(int filterIndex)
     {
-        if (index is null || filterIndex is < 0 or >= 5)
+        if (index is null || filterIndex is < 0 or >= GallerySpreadLayout.IndexDropdownCount)
             return;
         DeselectSearch();
         dropdownOpen = true;
@@ -653,7 +657,7 @@ internal sealed class GalleryQueryMenu : IClickableMenu, IGallerySearchMenu
         dropdownChoices = [];
         dropdownSearchFocused = false;
         draggingDropdownScroll = false;
-        Focus(FilterBase + row);
+        Focus(FilterIds[row]);
         if (playSound)
             Game1.playSound("bigDeSelect");
     }
@@ -781,7 +785,7 @@ internal sealed class GalleryQueryMenu : IClickableMenu, IGallerySearchMenu
         ApplyInlineFilterValue(field, dropdownChoices[choiceIndex].Id);
         CloseDropdown(playSound: false);
         RefreshSearch(force: true);
-        Focus(FilterBase + row);
+        Focus(FilterIds[row]);
         Game1.playSound("smallSelect");
     }
 
@@ -851,7 +855,7 @@ internal sealed class GalleryQueryMenu : IClickableMenu, IGallerySearchMenu
 
     private DropdownLayout ComputeDropdownLayout()
     {
-        Rectangle anchor = FilterRowBounds(Math.Clamp(dropdownFilterRow, 0, 4));
+        Rectangle anchor = FilterRowBounds(Math.Clamp(dropdownFilterRow, 0, GallerySpreadLayout.IndexDropdownCount - 1));
         bool hasSearch = dropdownSearch is not null;
         int visCount = Math.Clamp(dropdownChoices.Length, 1, DropdownMaxVisible);
         int listHeight = visCount * DropdownItemHeight;
@@ -901,7 +905,7 @@ internal sealed class GalleryQueryMenu : IClickableMenu, IGallerySearchMenu
         {
             state.Filter = state.Filter with { EncounterOnly = !state.Filter.EncounterOnly };
             RefreshSearch(force: true);
-            Focus(FilterBase + filterIndex);
+            Focus(FilterIds[filterIndex]);
             Game1.playSound("smallSelect");
             return;
         }
@@ -914,7 +918,7 @@ internal sealed class GalleryQueryMenu : IClickableMenu, IGallerySearchMenu
         int next = ((selected < 0 ? 0 : selected) + delta % choices.Length + choices.Length) % choices.Length;
         ApplyInlineFilterValue(field, choices[next].Id);
         RefreshSearch(force: true);
-        Focus(FilterBase + filterIndex);
+        Focus(FilterIds[filterIndex]);
         Game1.playSound("smallSelect");
     }
 
@@ -940,7 +944,7 @@ internal sealed class GalleryQueryMenu : IClickableMenu, IGallerySearchMenu
             if (direction == 3 && tab > 0) Focus(GalleryBookChrome.RibbonTabBaseId + tab - 1);
             else if (direction == 1 && tab + 1 < GallerySpreadLayout.RibbonTabCount) Focus(GalleryBookChrome.RibbonTabBaseId + tab + 1);
             else if (direction == 1) Focus(GalleryBookChrome.PrevPageComponentId);
-            else if (direction == 0) Focus(state.Filter != new QueryFilter() ? ResetFilterId : FilterBase + FilterCount - 1);
+            else if (direction == 0) Focus(state.Filter != new QueryFilter() ? ResetFilterId : FilterIds[^1]);
             return;
         }
 
@@ -976,7 +980,7 @@ internal sealed class GalleryQueryMenu : IClickableMenu, IGallerySearchMenu
             }
             else if (direction == 3)
             {
-                Focus(localSlot <= 0 ? SearchId : FilterBase + Math.Clamp(localSlot, 0, FilterCount - 1));
+                Focus(localSlot <= 0 ? SearchId : FilterIds[Math.Clamp(localSlot, 0, FilterCount - 1)]);
             }
             return;
         }
@@ -990,11 +994,11 @@ internal sealed class GalleryQueryMenu : IClickableMenu, IGallerySearchMenu
 
         if (id >= FilterBase && id < FilterBase + FilterCount)
         {
-            int fIdx = id - FilterBase;
-            if (direction == 0) Focus(fIdx == 0 ? SearchId : FilterBase + fIdx - 1);
+            int fIdx = Array.IndexOf(FilterIds, id);
+            if (direction == 0) Focus(fIdx == 0 ? SearchId : FilterIds[fIdx - 1]);
             else if (direction == 2)
             {
-                if (fIdx + 1 < FilterCount) Focus(FilterBase + fIdx + 1);
+                if (fIdx + 1 < FilterCount) Focus(FilterIds[fIdx + 1]);
                 else Focus(state.Filter != new QueryFilter() ? ResetFilterId : GalleryBookChrome.RibbonTabBaseId + 1);
             }
             else if (direction == 3) StepInlineFilter(fIdx, -1);
@@ -1016,7 +1020,7 @@ internal sealed class GalleryQueryMenu : IClickableMenu, IGallerySearchMenu
 
         if (id == ResetFilterId)
         {
-            if (direction == 0) Focus(FilterBase + FilterCount - 1);
+            if (direction == 0) Focus(FilterIds[^1]);
             else if (direction == 2) Focus(GalleryBookChrome.RibbonTabBaseId + 2);
             else if (direction == 3) Focus(GalleryBookChrome.RibbonTabBaseId + 1);
             else if (direction == 1) Focus(GalleryBookChrome.PrevPageComponentId);
@@ -1129,10 +1133,10 @@ internal sealed class GalleryQueryMenu : IClickableMenu, IGallerySearchMenu
             new(ToScreen(SearchBounds), "search") { myID = SearchId }
         ];
         GalleryBookChrome.AddRibbonTabComponents(allClickableComponents, ToScreen, GalleryBookChrome.PrevPageComponentId,
-            upNeighborId: FilterBase + FilterCount - 1);
+            upNeighborId: FilterIds[^1]);
 
         for (int i = 0; i < FilterCount; i++)
-            allClickableComponents.Add(new(ToScreen(FilterRowBounds(i)), $"filter-{FilterFields[i]}") { myID = FilterBase + i });
+            allClickableComponents.Add(new(ToScreen(FilterRowBounds(i)), $"filter-{FilterFields[i]}") { myID = FilterIds[i] });
 
         if (state.Filter != new QueryFilter())
             allClickableComponents.Add(new(ToScreen(ResetBounds), "reset-filters") { myID = ResetFilterId });
@@ -1186,14 +1190,14 @@ internal sealed class GalleryQueryMenu : IClickableMenu, IGallerySearchMenu
             GalleryDrawing.DrawLeftFitted(b, context.I18n.Get("query.search"),
                 GalleryDrawing.Inset(GalleryUiSkin.SearchTextBounds(SearchBounds), 4, 10), GallerySpreadDrawing.LightInk);
 
-        GalleryDrawing.DrawLeftFitted(b, context.I18n.Get("filter.title"), new Rectangle(SearchBounds.X + 4, 226, SearchBounds.Width - 8, 28), GallerySpreadDrawing.Ink);
+        GalleryDrawing.DrawLeftFitted(b, context.I18n.Get("filter.title"), new Rectangle(SearchBounds.X + 4, 210, SearchBounds.Width - 8, 28), GallerySpreadDrawing.Ink);
 
-        for (int i = 0; i < 5; i++)
+        for (int i = 0; i < GallerySpreadLayout.IndexDropdownCount; i++)
         {
             Rectangle rowRect = FilterRowBounds(i);
             string field = FilterFields[i];
             bool rowHovered = !overlayActive && rowRect.Contains(mouseX, mouseY) || dropdownFilterRow == i;
-            bool rowFocused = showFocus && !overlayActive && focusedId == FilterBase + i;
+            bool rowFocused = showFocus && !overlayActive && focusedId == FilterIds[i];
             GalleryUiSkin.DrawFilterRow(b, rowRect, rowHovered || rowFocused);
             if (rowFocused)
                 GalleryUiSkin.DrawFocusCorners(b, GalleryDrawing.Inset(rowRect, -4, -4), 12);
@@ -1213,7 +1217,7 @@ internal sealed class GalleryQueryMenu : IClickableMenu, IGallerySearchMenu
         }
 
         // Row 5: highlighted clue checkbox bar
-        Rectangle clueRect = FilterRowBounds(5);
+        Rectangle clueRect = FilterRowBounds(GallerySpreadLayout.IndexDropdownCount);
         bool clueHovered = !overlayActive && clueRect.Contains(mouseX, mouseY);
         bool clueFocused = showFocus && !overlayActive && focusedId == FilterBase + 5;
         GalleryUiSkin.DrawClueRow(b, clueRect, clueHovered || clueFocused || state.Filter.EncounterOnly);
@@ -1430,6 +1434,8 @@ internal sealed class GalleryQueryMenu : IClickableMenu, IGallerySearchMenu
 
     private string FormatInlineFilterValue(string field)
     {
+        if (field == "bgm")
+            return GalleryMusicNames.ResolveCueTitle(state.Filter.Bgm) ?? context.I18n.Get("filter.any");
         if (field == "encounter")
             return context.I18n.Get(state.Filter.EncounterOnly ? "filter.encounter-on" : "filter.any");
         if (index is null)
@@ -1444,6 +1450,7 @@ internal sealed class GalleryQueryMenu : IClickableMenu, IGallerySearchMenu
         "npc" => state.Filter.Npc,
         "location" => state.Filter.Location,
         "source" => state.Filter.Source,
+        "bgm" => state.Filter.Bgm,
         "state" => ((int)state.Filter.Completion).ToString(),
         "encounter" => state.Filter.EncounterOnly ? "1" : "0",
         _ => null
@@ -1458,6 +1465,7 @@ internal sealed class GalleryQueryMenu : IClickableMenu, IGallerySearchMenu
             "npc" => state.Filter with { Npc = value },
             "location" => state.Filter with { Location = value },
             "source" => state.Filter with { Source = value },
+            "bgm" => state.Filter with { Bgm = value },
             "state" => state.Filter with { Completion = (QueryCompletion)(number ?? 0) },
             "encounter" => state.Filter with { EncounterOnly = number == 1 },
             _ => state.Filter
@@ -1476,6 +1484,9 @@ internal sealed class GalleryQueryMenu : IClickableMenu, IGallerySearchMenu
                 .Select((key, i) => new FilterChoice(i.ToString(), T(key))),
             "state" => new[] { "filter.any", "filter.done", "filter.pending" }
                 .Select((key, i) => new FilterChoice(i.ToString(), T(key))),
+            "bgm" => new[] { any }.Concat(index.Rows.Where(r => r.BgmCue is not null)
+                .DistinctBy(r => r.BgmCue, StringComparer.OrdinalIgnoreCase)
+                .OrderBy(r => r.BgmTitle, StringComparer.CurrentCulture).Select(r => new FilterChoice(r.BgmCue, r.BgmTitle))),
             "npc" => new[] { any }.Concat(index.Rows.SelectMany(r => r.Npcs).Distinct(StringComparer.Ordinal)
                 .Select(id => new FilterChoice(id, context.Characters.Get(id))).OrderBy(c => c.Label, StringComparer.CurrentCulture)),
             "location" => new[] { any }.Concat(index.Rows.Where(r => r.Event is not null).DistinctBy(r => r.LocationKey, StringComparer.OrdinalIgnoreCase)
@@ -1487,10 +1498,11 @@ internal sealed class GalleryQueryMenu : IClickableMenu, IGallerySearchMenu
             _ => []
         };
         var list = values.ToList();
-        if (field is "npc" or "location" or "source" && CurrentFilterValue(field) is { } selected
+        if (field is "bgm" or "npc" or "location" or "source" && CurrentFilterValue(field) is { } selected
             && !list.Any(c => SameFilterId(field, c.Id, selected)))
         {
-            string label = field == "npc" ? context.Characters.Get(selected)
+            string label = field == "bgm" ? GalleryMusicNames.ResolveCueTitle(selected) ?? selected
+                : field == "npc" ? context.Characters.Get(selected)
                 : field == "location" ? context.Locations.Get(selected.StartsWith("Data/Events/", StringComparison.OrdinalIgnoreCase) ? selected[12..] : selected)
                 : selected;
             list.Add(new FilterChoice(selected, label));
@@ -1499,7 +1511,7 @@ internal sealed class GalleryQueryMenu : IClickableMenu, IGallerySearchMenu
     }
 
     private static bool SameFilterId(string field, string? left, string? right)
-        => string.Equals(left, right, field is "location" or "source" ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        => string.Equals(left, right, field is "bgm" or "location" or "source" ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
     private Rectangle ToScreen(Rectangle bounds) => GalleryDrawing.ScaleRectangle(bounds, scale, offsetX, offsetY);
     private (int X, int Y) ToLogical(int x, int y) => ((int)Math.Round((x - offsetX) / scale), (int)Math.Round((y - offsetY) / scale));

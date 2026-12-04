@@ -13,13 +13,29 @@ internal static class PhotoCapturePatches
 {
     private static Func<bool> pending = () => false;
 
+    private static bool installed;
+
     /// <param name="hasPendingPhoto">Whether the screen being drawn has a photo request.</param>
     internal static void Apply(IModHelper helper, Func<bool> hasPendingPhoto)
     {
+        ArgumentNullException.ThrowIfNull(helper);
+        ArgumentNullException.ThrowIfNull(hasPendingPhoto);
         pending = hasPendingPhoto;
-        new Harmony(helper.ModRegistry.ModID + ".PhotoCapture").Patch(
-            AccessTools.Method(typeof(Game1), nameof(Game1.ShouldDrawOnBuffer)) ?? throw new MissingMethodException(nameof(Game1), nameof(Game1.ShouldDrawOnBuffer)),
-            postfix: new HarmonyMethod(typeof(PhotoCapturePatches), nameof(AfterShouldDrawOnBuffer)));
+        if (installed)
+            return;
+        Harmony harmony = new(helper.ModRegistry.ModID + ".PhotoCapture");
+        try
+        {
+            harmony.Patch(
+                AccessTools.Method(typeof(Game1), nameof(Game1.ShouldDrawOnBuffer)) ?? throw new MissingMethodException(nameof(Game1), nameof(Game1.ShouldDrawOnBuffer)),
+                postfix: new HarmonyMethod(typeof(PhotoCapturePatches), nameof(AfterShouldDrawOnBuffer)));
+            installed = true;
+        }
+        catch
+        {
+            harmony.UnpatchAll(harmony.Id);
+            throw;
+        }
     }
 
     private static void AfterShouldDrawOnBuffer(ref bool __result)

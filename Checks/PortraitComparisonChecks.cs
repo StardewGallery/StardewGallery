@@ -232,10 +232,27 @@ internal static class PortraitComparisonChecks
 
         Dictionary<string, string> defaultDoc = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(
             File.ReadAllText(Path.Combine(i18nDir, "default.json")))!;
-        Check(defaultDoc.Count == 643, $"default.json contains expected 643 keys (actual {defaultDoc.Count})");
+        Check(defaultDoc.Count == 685, $"default.json contains expected 685 keys (actual {defaultDoc.Count})");
 
         string[] requiredKeys =
         [
+            "config.scenic-mode.name",
+            "config.scenic-mode.tooltip",
+            "config.scenic-mode.smart-affinity",
+            "config.scenic-mode.random",
+            "config.scenic-mode.nature-only",
+            "config.scenic-mode.festival-only",
+            "config.scenic-mode.custom-only",
+            "scenic.suite.spring-a",
+            "scenic.suite.spring-b",
+            "scenic.suite.summer-a",
+            "scenic.suite.summer-b",
+            "scenic.suite.fall-a",
+            "scenic.suite.fall-b",
+            "scenic.suite.winter-a",
+            "scenic.suite.winter-b",
+            "scenic.hotspot-unpinned",
+            "scenic.hotspot-pinned",
             "replay.portrait-vanilla",
             "replay.portrait-modded",
             "replay.portrait-split",
@@ -255,6 +272,14 @@ internal static class PortraitComparisonChecks
             "config.cinema-default.tooltip",
             "config.cinema-pace.name",
             "config.cinema-pace.tooltip",
+            "clue.map-pin-single",
+            "clue.map-pin-many",
+            "clue.map-window-any",
+            "clue.map-fold-label",
+            "clue.map-fold-header",
+            "clue.map-fold-item",
+            "config.map-pins.name",
+            "config.map-pins.tooltip",
             "scenic.weather-sync",
             "scenic.weather-preview",
             "scenic.underground-calm"
@@ -265,12 +290,14 @@ internal static class PortraitComparisonChecks
             Dictionary<string, string> doc = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(
                 File.ReadAllText(localeFile))!;
             string fileName = Path.GetFileName(localeFile);
-            Check(doc.Count == 643, $"{fileName} contains 643 keys (actual {doc.Count})");
+            Check(doc.Count == 685, $"{fileName} contains 685 keys (actual {doc.Count})");
             Check(doc.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(defaultDoc.Keys),
                 $"{fileName} keys match default.json");
             foreach (string key in requiredKeys)
                 Check(doc.TryGetValue(key, out string? val) && !string.IsNullOrWhiteSpace(val),
                     $"{fileName} contains non-empty key {key}");
+            foreach (string key in new[] { "scenic.hotspot-unpinned", "scenic.hotspot-pinned" })
+                Check(doc[key].Split("{{scene}}").Length == 2, $"{fileName} preserves the scene placeholder for {key}");
             foreach (string removed in removedKeys)
                 Check(!doc.ContainsKey(removed), $"{fileName} does not contain removed key {removed}");
         }

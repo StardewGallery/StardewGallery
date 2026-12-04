@@ -6,6 +6,7 @@ internal enum QueryCompletion { Any, Complete, Incomplete }
 internal sealed record QueryFilter
 {
     internal QueryKind Kind { get; init; }
+    internal string? Bgm { get; init; }
     internal string? Npc { get; init; }
     internal string? Location { get; init; }
     internal string? Source { get; init; }

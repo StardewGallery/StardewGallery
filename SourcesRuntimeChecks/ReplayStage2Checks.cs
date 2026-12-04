@@ -219,8 +219,20 @@ internal static class ReplayStage2Checks
             "Real 1.6.15 Dialogue $p still remembers prior-event answer 'prior_50'");
 
         // Simulate player picking curr_202 during replay, then restore snapshot.
+        var originals = (IReadOnlySet<string>)coordinatorType.GetProperty("OriginalDialogueAnswers", Flags)!.GetValue(coordinator)!;
+        Check(originals.Contains("curr_201") && !originals.Contains("curr_202"), "original choice snapshot precedes masking");
+        Type storeType = mod.GetType("StardewGallery.ExploredBranchStore", true)!;
+        object store = Create(storeType, "branch-test", Create(mod.GetType("StardewGallery.SaveProfileKey", true)!, 1UL, 2L),
+            (Action<string>)(_ => { }), Create(mod.GetType("StardewGallery.InMemoryStorageFileSystem", true)!));
+        var provider = coordinatorType.GetProperty("ExploredBranches", Flags)!;
+        provider.SetValue(coordinator, System.Linq.Expressions.Expression.Lambda(provider.PropertyType,
+            System.Linq.Expressions.Expression.Constant(store, storeType)).Compile());
         farmer.dialogueQuestionsAnswered.Add("curr_202");
-        snapshotType.GetMethod("RestorePlayer", Flags)!.Invoke(snapshot, null);
+        coordinatorType.GetField("observed", Flags)!.SetValue(coordinator, true);
+        coordinatorType.GetMethod("RestorePlayerAndSaveBranches", Flags)!.Invoke(coordinator, [snapshot]);
+        var tokens = (IReadOnlySet<string>)storeType.GetMethod("ReadTokens", Flags)!.Invoke(store, [identity])!;
+        Check(tokens.SetEquals(["r:curr_202"]), "replay choice persisted separately from restored live answers");
+        coordinatorType.GetField("observed", Flags)!.SetValue(coordinator, false);
 
         Check(farmer.dialogueQuestionsAnswered.Count == 5
             && farmer.dialogueQuestionsAnswered.Contains("prior_50")

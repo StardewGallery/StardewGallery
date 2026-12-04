@@ -25,6 +25,45 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
     private int dialogueAutoTicks;
     private Event? activeReplayEvent;
     private ReplaySceneEnvironmentScope? environmentScope;
+    internal Func<ExploredBranchStore?>? ExploredBranches { get; init; }
+    private EventIdentity? activeIdentity;
+    private DialogueChoiceInspector? choices;
+    private HashSet<string> originalDialogueAnswers = new(StringComparer.Ordinal);
+    private HashSet<string> postMaskAnswers = new(StringComparer.Ordinal);
+    private readonly HashSet<string> sessionExploredTokens = new(StringComparer.Ordinal);
+    private bool skipped;
+    internal IReadOnlySet<string> OriginalDialogueAnswers => originalDialogueAnswers;
+    internal int? TryGetStaticChoiceFriendship(string? id) => id is null ? null : choices?.Friendship.GetValueOrDefault(id);
+
+    internal void ObserveFork(ReplayForkEdge edge)
+    {
+        if (choices?.Forks.Any(option => option.ActiveEdges.Contains(edge)) == true)
+            sessionExploredTokens.Add(DialogueChoiceInspector.ForkToken(edge));
+    }
+
+    internal void ObserveSkip()
+    {
+        skipped = true;
+        CollectAnswers();
+    }
+
+    private void CollectAnswers()
+    {
+        if (choices is null || Game1.player is null) return;
+        foreach (string id in Game1.player.dialogueQuestionsAnswered)
+            if (!postMaskAnswers.Contains(id) && choices.Friendship.ContainsKey(id))
+                sessionExploredTokens.Add("r:" + id);
+    }
+
+    private void RestorePlayerAndSaveBranches(ReplaySnapshot activeSnapshot)
+    {
+        if (observed || skipped) CollectAnswers();
+        activeSnapshot.RestorePlayer();
+        if (activeIdentity is not { } id || sessionExploredTokens.Count == 0) return;
+        try { ExploredBranches?.Invoke()?.Record(id, sessionExploredTokens); }
+        catch (Exception error) { SafeLog($"Branch history could not be saved: {error.Message}", LogLevel.Warn); }
+    }
+
     private ReplayForkOption? forkOverride;
     private string? staticMusicCue;
     private bool scenePaused;
@@ -198,7 +237,7 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
             {
                 if (ReplayLifecycleRules.CanApplyRestore(transitionPending, fading))
                 {
-                    activeSnapshot.RestorePlayer();
+                    RestorePlayerAndSaveBranches(activeSnapshot);
                     restorePlayerApplied = true;
                     bool alreadyThere = ReferenceEquals(Game1.currentLocation, activeSnapshot.Location);
                     if (!alreadyThere)
@@ -265,6 +304,7 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
                 WriteDiagnostics("started");
             }
             observed = true;
+            CollectAnswers();
             quietTicks = 0;
             UpdateAutoAdvance();
             if (ticks is 120 or 300 or 600)
@@ -291,6 +331,13 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
             Trace($"开始恢复回放前状态：事件={eventId}，实际开始={observed}。");
             scenePaused = false;
             dialogueAutoTicks = 0;
+            if (observed || skipped)
+            {
+                CollectAnswers();
+                if (observed && !skipped && message is null && choices?.Forks.Count > 0
+                    && !sessionExploredTokens.Any(t => t.StartsWith("f:", StringComparison.Ordinal)))
+                    sessionExploredTokens.Add("f:main");
+            }
             restoring = true;
             ticks = 0;
             restoreStableTicks = 0;
@@ -397,6 +444,12 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
         dialogueAutoTicks = 0;
         activeReplayEvent = null;
         forkOverride = null;
+        activeIdentity = null;
+        choices = null;
+        originalDialogueAnswers?.Clear();
+        postMaskAnswers?.Clear();
+        sessionExploredTokens?.Clear();
+        skipped = false;
         staticMusicCue = null;
         scenePaused = false;
         try
@@ -471,14 +524,17 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
     {
         if (Game1.player?.dialogueQuestionsAnswered is not { } liveAnswers)
             return;
+        activeIdentity = resolved.Identity;
+        originalDialogueAnswers = liveAnswers.ToHashSet(StringComparer.Ordinal);
+        choices = new(resolved, raw => Event.ParseCommands(raw), cmd => ArgUtility.SplitBySpaceQuoteAware(cmd),
+            key => SafeTranslationLoader.TryLoad(Game1.content, key));
         HashSet<string> inlineIds = ReplayBranchControl.CollectInlineQuestionIds(
             resolved,
             raw => Event.ParseCommands(raw),
             cmd => ArgUtility.SplitBySpaceQuoteAware(cmd),
             key => SafeTranslationLoader.TryLoad(Game1.content, key));
-        if (inlineIds.Count == 0)
-            return;
         int masked = ReplayBranchControl.MaskCurrentEventAnswers(liveAnswers, inlineIds);
+        postMaskAnswers = liveAnswers.ToHashSet(StringComparer.Ordinal);
         if (masked > 0)
             Trace($"已临时移除本事件内联 $q/$r 回答记录 {masked} 项（回放结束由快照恢复）。");
     }

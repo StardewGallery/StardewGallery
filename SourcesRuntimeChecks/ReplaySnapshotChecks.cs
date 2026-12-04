@@ -173,14 +173,36 @@ internal static class ReplaySnapshotChecks
         var sling = new StardewValley.Tools.Slingshot("32") { AttachmentSlotsCount = 1 };
         sling.attachments[0] = new StardewValley.Object("441", 40);
         var wood = new StardewValley.Object("388", 50);
+        var bait = rod.attachments[0];
+        bait.Quality = 2;
+        bait.uses.Value = 3;
+        wood.Quality = 2;
+        wood.modData["test/original"] = "before";
+        int upgrade = rod.UpgradeLevel;
+        var buff = (StardewValley.Buff)System.Runtime.Serialization.FormatterServices.GetUninitializedObject(typeof(StardewValley.Buff));
+        buff.millisecondsDuration = 1250;
+        farmer.buffs.AppliedBuffs.Add("test", buff);
         farmer.Items.Clear();
         farmer.Items.Add(rod); farmer.Items.Add(sling); farmer.Items.Add(wood); farmer.Items.Add(null);
         object snapshot = capture.Invoke(null, capture.GetParameters().Length == 0 ? null : [null])!;
         farmer.Items[0] = new StardewValley.Tools.FishingRod();
         farmer.Items[1] = null;
         wood.Stack = 3;
+        wood.Quality = 0;
+        wood.modData["test/original"] = "changed";
+        wood.modData["test/new"] = "added";
+        rod.UpgradeLevel = upgrade + 1;
+        bait.Stack = 1;
+        bait.Quality = 0;
+        bait.uses.Value = 0;
+        rod.attachments[0] = null;
+        buff.millisecondsDuration = 25;
         farmer.Items[3] = new StardewValley.Object("388", 7);
         restore.Invoke(snapshot, null);
+        Check(ReferenceEquals(rod.attachments[0], bait) && bait.Quality == 2 && bait.uses.Value == 3 && rod.UpgradeLevel == upgrade,
+            "original attachment and tool properties restored");
+        Check(wood.Quality == 2 && wood.modData["test/original"] == "before" && !wood.modData.ContainsKey("test/new"), "item metadata restored");
+        Check(buff.millisecondsDuration == 1250, "remaining buff duration restored");
         Check(ReferenceEquals(farmer.Items[0], rod) && rod.attachments[0]?.Stack == 25 && rod.attachments[1]?.Name == "Dressed Spinner",
             "restored fishing rod is the original instance with its bait and tackle");
         Check(ReferenceEquals(farmer.Items[1], sling) && sling.attachments[0]?.Stack == 40, "restored slingshot keeps its ammo");

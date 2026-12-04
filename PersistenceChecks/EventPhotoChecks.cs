@@ -1,4 +1,6 @@
 using System.Text.Json.Nodes;
+using System.Buffers.Binary;
+using System.IO.Compression;
 using StardewGallery;
 
 internal static class EventPhotoChecks
@@ -60,6 +62,26 @@ internal static class EventPhotoChecks
         Directory.CreateDirectory(store.EventDirectory(corruptIdentity));
         File.WriteAllText(Path.Combine(store.EventDirectory(corruptIdentity),"index.json"),"null");
         Check(NewStore().Read(corruptIdentity).ReadOnly,"unrecoverable catalog stays read-only");
+        byte[] source = [18, 42, 96, 255];
+        byte[] artwork = ReadFramePixels("assets/PolaroidCardFrame.png");
+        var frame = PolaroidCardLayout.ComposeFrameRgba(source, 1, 1, artwork);
+        Check((frame.Width, frame.Height) == (1200, 896) && PolaroidCardLayout.ComputeGeometry(false) == (1200, 896), "fixed card dimensions");
+        int center = (360 * frame.Width + 600) * 4;
+        Check(artwork[center + 3] == 0 && frame.Rgba.AsSpan(center, 4).SequenceEqual(source), "center shows the photo");
+        foreach (var (x, y) in new[] { (110, 102), (1070, 790) })
+        {
+            int offset = (y * frame.Width + x) * 4;
+            var pixel = artwork.AsSpan(offset, 4);
+            Check(pixel[3] == 255 && !pixel.SequenceEqual(source) && frame.Rgba.AsSpan(offset, 4).SequenceEqual(pixel), "opaque leather corner and wax seal");
+        }
+        byte[] card = ManagedPngEncoder.EncodeRgba(frame.Rgba, frame.Width, frame.Height);
+        string fileName = PolaroidCardLayout.BuildExportFileName("Town", DateTime.Now, first.Id);
+        string exported = PolaroidCardLayout.WriteExport(root, fileName, card);
+        using (var stream = File.OpenRead(Path.Combine(root,"exports", Path.GetFileName(exported))))
+            Check(EventPhotoStore.ValidatePng(stream) == (1200,896), "exported PNG IHDR");
+        Check(exported != PolaroidCardLayout.WriteExport(root, fileName, card) && File.ReadAllText(index) == before &&
+            !Directory.EnumerateFiles(Path.Combine(root,"exports"), "*.pending").Any(), "collision-safe exports preserve read-only index");
+        CheckManagedPhotos(root, profile);
         CheckAdoption(root, png);
         CheckBackupCap(root, png);
         var crop = PhotoImageLayout.Crop(1600,1200,265,149);
@@ -67,6 +89,56 @@ internal static class EventPhotoChecks
         Check(PhotoImageLayout.Fit(3840,2160,512,288) == (512,288),"thumbnail dimensions bounded");
         Console.WriteLine("Event photo persistence checks passed (artifacts preserved).");
     }
+    // Decode the repository's non-interlaced 8-bit RGBA fixture, including all five PNG row filters.
+    private static byte[] ReadFramePixels(string path)
+    {
+        using var reader = new BinaryReader(File.OpenRead(path));
+        reader.ReadBytes(8);
+        using var compressed = new MemoryStream();
+        while (reader.BaseStream.Position < reader.BaseStream.Length)
+        {
+            int length = BinaryPrimitives.ReadInt32BigEndian(reader.ReadBytes(4));
+            string type = System.Text.Encoding.ASCII.GetString(reader.ReadBytes(4));
+            byte[] data = reader.ReadBytes(length);
+            reader.ReadUInt32();
+            if (type == "IHDR")
+                Check(BinaryPrimitives.ReadInt32BigEndian(data) == 1200 && BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(4)) == 896
+                    && data[8] == 8 && data[9] == 6 && data[12] == 0, "RGBA frame header");
+            if (type == "IDAT") compressed.Write(data);
+        }
+        compressed.Position = 0;
+        using var inflater = new ZLibStream(compressed, CompressionMode.Decompress);
+        using var rows = new BinaryReader(inflater);
+        const int stride = 1200 * 4;
+        byte[] pixels = new byte[stride * 896];
+        for (int row = 0; row < 896; row++)
+        {
+            int filter = rows.ReadByte();
+            byte[] scan = rows.ReadBytes(stride);
+            for (int x = 0; x < stride; x++)
+            {
+                int i = row * stride + x;
+                int left = x >= 4 ? pixels[i - 4] : 0;
+                int above = row > 0 ? pixels[i - stride] : 0;
+                int corner = row > 0 && x >= 4 ? pixels[i - stride - 4] : 0;
+                int predictor = filter switch
+                {
+                    0 => 0, 1 => left, 2 => above, 3 => (left + above) / 2,
+                    4 => Paeth(left, above, corner), _ => throw new InvalidDataException("Invalid PNG filter.")
+                };
+                pixels[i] = unchecked((byte)(scan[x] + predictor));
+            }
+        }
+        return pixels;
+
+        static int Paeth(int a, int b, int c)
+        {
+            int p = a + b - c;
+            int da = Math.Abs(p - a), db = Math.Abs(p - b), dc = Math.Abs(p - c);
+            return da <= db && da <= dc ? a : db <= dc ? b : c;
+        }
+    }
+
     /// <summary>2.10.0 merges each Trailer_Big copy of a trailer event into the Trailer entry.</summary>
     private static void CheckAdoption(string root, byte[] png)
     {
@@ -106,6 +178,57 @@ internal static class EventPhotoChecks
         EventPhoto spacedPhoto = store.Add(new EventIdentity("Data/Events/Town", "123"), png, png);
         Check(NewStore().Read(spaced).Photos.Single().Id == spacedPhoto.Id && NewStore().EventDirectory(spaced) == store.EventDirectory(new("Data/Events/Town", "123")),
             "a trailing-space game ID reads photos saved under the trimmed ID");
+    }
+
+    private static void CheckManagedPhotos(string root, SaveProfileKey profile)
+    {
+        byte[] pixels = Enumerable.Range(0, 32).Select(i => (byte)i).ToArray();
+        byte[] thumb = ManagedPngEncoder.ResizeRgba(pixels, 4, 2, 2, 1, out int w, out int h);
+        Check(thumb.SequenceEqual(pixels.Take(4).Concat(pixels.Skip(8).Take(4))), "thumbnail samples RGBA channels together");
+        byte[] png = ManagedPngEncoder.EncodeRgba(pixels, 4, 2);
+        byte[] small = ManagedPngEncoder.EncodeRgba(thumb, w, h);
+        Check(EventPhotoStore.ValidatePng(new MemoryStream(png)) == (4, 2)
+            && EventPhotoStore.ValidatePng(new MemoryStream(small)) == (2, 1), "managed PNG dimensions");
+        var fs = new EnumerationFaults();
+        List<string> warnings = [];
+        EventPhotoStore Open() => new(root, profile, warnings.Add, fs);
+        var store = Open();
+        EventIdentity old = WeddingMemento.IdentityFor("Former"), current = WeddingMemento.IdentityFor("Current");
+        EventPhoto photo = store.Add(old, png, small);
+        Check(store.ReadWeddingMemories().Single().Identity == old && store.Adopt(current, old)
+            && store.ReadWeddingMemories().Single().Identity == current, "wedding identity follows adoption after initial scan");
+        Check(fs.ReadAllBytes(store.ImagePath(current, photo.Id)).SequenceEqual(png), "managed PNG stored intact");
+        fs.FailDirectories = true;
+        Check(Open().ReadWeddingMemories().Count == 0 && warnings.Count > 0, "inaccessible profile enumeration degrades safely");
+        fs.FailDirectories = false;
+        fs.FailFiles = true;
+        fs.Inner.OverwriteRaw(Path.Combine(store.EventDirectory(current), "index.json"), "{"u8.ToArray());
+        warnings.Clear();
+        Check(Open().Read(current).ReadOnly && warnings.Any(w => w.Contains("Injected")), "backup enumeration failure preserves damaged index");
+        warnings.Clear();
+        Check(Open().ReadWeddingMemories().Count == 0 && warnings.Count > 0, "unreadable wedding archives skipped");
+    }
+
+    private sealed class EnumerationFaults : IStorageFileSystem
+    {
+        internal readonly InMemoryStorageFileSystem Inner = new();
+        internal bool FailDirectories;
+        internal bool FailFiles;
+        public bool FileExists(string path) => Inner.FileExists(path);
+        public bool DirectoryExists(string path) => Inner.DirectoryExists(path);
+        public void CreateDirectory(string path) => Inner.CreateDirectory(path);
+        public byte[] ReadAllBytes(string path) => Inner.ReadAllBytes(path);
+        public string ReadAllText(string path) => Inner.ReadAllText(path);
+        public Stream OpenRead(string path) => Inner.OpenRead(path);
+        public long GetFileLength(string path) => Inner.GetFileLength(path);
+        public DateTime GetLastWriteTimeUtc(string path) => Inner.GetLastWriteTimeUtc(path);
+        public void WriteNewFlushed(string path, byte[] bytes) => Inner.WriteNewFlushed(path, bytes);
+        public void ReplaceFile(string sourceFileName, string destinationFileName, string destinationBackupFileName) => Inner.ReplaceFile(sourceFileName, destinationFileName, destinationBackupFileName);
+        public void MoveFile(string sourceFileName, string destinationFileName) => Inner.MoveFile(sourceFileName, destinationFileName);
+        public void CopyFile(string sourceFileName, string destinationFileName) => Inner.CopyFile(sourceFileName, destinationFileName);
+        public void DeleteFile(string path) => Inner.DeleteFile(path);
+        public IEnumerable<string> EnumerateFiles(string directory, string searchPattern) => FailFiles ? throw new IOException("Injected enumeration failure") : Inner.EnumerateFiles(directory, searchPattern);
+        public IEnumerable<string> EnumerateDirectories(string directory) => FailDirectories ? throw new UnauthorizedAccessException("Injected enumeration failure") : Inner.EnumerateDirectories(directory);
     }
 
     private static void CheckBackupCap(string root, byte[] png)

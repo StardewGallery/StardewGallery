@@ -101,6 +101,8 @@ internal static class Stage4RuntimeChecks
             player.eventsSeen.Add("90101");
             typeof(Game1).GetProperty("player", Flags)!.SetValue(null, player);
 
+            VerifyChronicleObserver(player);
+            VerifyJukeboxAudio(player);
             VerifyStandingIdleSprite();
             VerifyHomeKeyboardNavigationWithoutGamepad();
             VerifySocialPageShortcutAndSeamlessReturn();
@@ -117,6 +119,87 @@ internal static class Stage4RuntimeChecks
         }
 
         Console.WriteLine($"Stage 4 runtime checks passed ({assertions} assertions).");
+    }
+
+    private static void VerifyChronicleObserver(Farmer player)
+    {
+        var observer = New("StoryChronicleObserver", "chronicle-test", (Action<string>)(_ => { }), New("InMemoryStorageFileSystem"));
+        Call(observer, "OnSaveLoaded", player);
+        var store = Get(observer, "Store")!;
+        Check(Call(store, "TryGet", "90101") is null, "reading a save never dates its old memories");
+        Game1.year = 2;
+        Game1.dayOfMonth = 12;
+        player.eventsSeen.Add("chronicle-natural");
+        Call(observer, "Update", player, false);
+        object date = Call(store, "TryGet", "chronicle-natural")!;
+        Check(Equals(Get(date, "Year"), 2) && Equals(Get(date, "DayOfMonth"), 12)
+            && Equals(Get(date, "Season"), Game1.currentSeason), "natural event records actual farm date");
+        player.eventsSeen.Add("chronicle-replay");
+        Call(observer, "Update", player, true);
+        player.eventsSeen.Add("chronicle-restore");
+        Call(observer, "Update", player, false);
+        Call(observer, "Update", player, false);
+        Check(Call(store, "TryGet", "chronicle-replay") is null && Call(store, "TryGet", "chronicle-restore") is null,
+            "replay and restore tick never create memories");
+        foreach (string id in new[] { "chronicle-natural", "chronicle-replay", "chronicle-restore" }) player.eventsSeen.Remove(id);
+    }
+
+    private static void VerifyJukeboxAudio(Farmer player)
+    {
+        var controller = New("GalleryJukeboxController");
+        object identity = New("EventIdentity", "Data/Events/Town", "audio");
+        var oldSong = Game1.currentSong;
+        var oldBank = Game1.soundBank;
+        var oldCategory = Game1.musicCategory;
+        float oldVolume = Game1.musicPlayerVolume, oldSetting = Game1.options.musicVolumeLevel;
+        var preview = DispatchProxy.Create<ICue, JukeboxAudioProbe>();
+        var ambient = DispatchProxy.Create<ICue, JukeboxAudioProbe>();
+        var category = DispatchProxy.Create<StardewValley.Audio.IAudioCategory, JukeboxAudioProbe>();
+        var bank = DispatchProxy.Create<ISoundBank, FakeProxy>();
+        var previewProbe = (JukeboxAudioProbe)(object)preview;
+        var ambientProbe = (JukeboxAudioProbe)(object)ambient;
+        var volumeProbe = (JukeboxAudioProbe)(object)category;
+        try
+        {
+            Game1.soundBank = bank;
+            Game1.musicCategory = category;
+            Game1.currentSong = null;
+            Game1.musicPlayerVolume = 0f;
+            Game1.options.musicVolumeLevel = 0.65f;
+            ((FakeProxy)(object)bank).Values["GetCue"] = preview;
+            Check(Equals(Call(controller, "Toggle", identity, "musicboxsong"), true) && previewProbe.Playing
+                && volumeProbe.Volume == 0.65f, "silent room previews at the player's music volume");
+            Game1.options.musicVolumeLevel = 0f;
+            Call(controller, "UpdateTick", identity);
+            Check(volumeProbe.Volume == 0f, "preview respects muted player settings");
+            player.songsHeard.Add("test-preview");
+            previewProbe.Playing = false;
+            Call(controller, "UpdateTick", identity);
+            Check(volumeProbe.Volume == 0f && !player.songsHeard.Contains("test-preview") && previewProbe.Stops == 1,
+                "natural completion restores silence and the original heard-song set");
+
+            Game1.currentSong = ambient;
+            Game1.musicPlayerVolume = 0.35f;
+            ambientProbe.Playing = true;
+            Call(controller, "Toggle", identity, "musicboxsong");
+            Check(ambientProbe.Paused && previewProbe.Playing, "independent preview pauses the ambient cue");
+            Call(controller, "StopAndRestore");
+            Call(controller, "StopAndRestore");
+            Check(ambientProbe.Playing && ambientProbe.Resumes == 1 && previewProbe.Stops == 2
+                && volumeProbe.Volume == 0.35f, "repeated stop resumes the original cue and restores volume once");
+            Game1.soundBank = null;
+            Check(Equals(Call(controller, "Toggle", identity, "missing"), false) && ambientProbe.Playing,
+                "unavailable audio leaves ambient playback intact");
+        }
+        finally
+        {
+            Call(controller, "StopAndRestore");
+            Game1.currentSong = oldSong;
+            Game1.soundBank = oldBank;
+            Game1.musicCategory = oldCategory;
+            Game1.musicPlayerVolume = oldVolume;
+            Game1.options.musicVolumeLevel = oldSetting;
+        }
     }
 
     private static void VerifyStandingIdleSprite()
@@ -213,6 +296,12 @@ internal static class Stage4RuntimeChecks
     {
         var (app, _, _, _, monProxy) = BuildApplicationFixture(unlockAll: false);
 
+        Call(app, "Open");
+        Call(app, "OpenEvent", New("EventIdentity", "Data/Events/Town", "90102"));
+        Check(activeMenuField?.GetType().Name == "GalleryEventDetailMenu" && activeMenuField.allClickableComponents.All(c => c.myID != 1008),
+            "Unseen story hides its music badge");
+        Check(Get(activeMenuField!, "branchProgress") is null, "locked story hides its branch count");
+        Call(app, "Close");
         // Build a real 1.6.15 GameMenu + SocialPage scrolled to slotPosition = 3 (8 entries, 5 visible slots).
         var gameMenu = (GameMenu)FormatterServices.GetUninitializedObject(typeof(GameMenu));
         var socialPage = (SocialPage)FormatterServices.GetUninitializedObject(typeof(SocialPage));
@@ -478,6 +567,10 @@ internal static class Stage4RuntimeChecks
         Call(app, "SwitchTab", Enum.Parse(Type("GalleryBookTab"), "StoryIndex"));
         Check(activeMenuField?.GetType().Name == "GalleryQueryMenu", mode + "re-opened StoryIndex with seeded clues");
 
+        ClickableComponent musicRow = activeMenuField!.allClickableComponents.Single(c => c.myID == 1106);
+        activeMenuField.receiveLeftClick(musicRow.bounds.Center.X, musicRow.bounds.Center.Y);
+        Check(Equals(Get(activeMenuField, "OpenDropdownRow"), 5), mode + "BGM opens sixth dropdown");
+        Call(activeMenuField, "CloseDropdown", false);
         ClickableComponent encounterRow = activeMenuField!.allClickableComponents.Single(c => c.myID == 1105);
         activeMenuField.receiveLeftClick(encounterRow.bounds.Center.X, encounterRow.bounds.Center.Y);
         int encounterCount = ((ICollection)Get(activeMenuField, "rows")!).Count;
@@ -503,6 +596,19 @@ internal static class Stage4RuntimeChecks
         Check(activeMenuField?.GetType().Name == "GalleryMomentsMenu",
             mode + "clicking side ribbon 3 switches to GalleryMomentsMenu");
         int momentCount = ((ICollection)Get(activeMenuField!, "items")!).Count;
+        ClickableComponent toggle = activeMenuField!.allClickableComponents.Single(c => c.myID == 1010);
+        activeMenuField.receiveLeftClick(toggle.bounds.Center.X, toggle.bounds.Center.Y);
+        Check(Equals(Get(Get(activeMenuField, "state")!, "ChronicleView"), true) && ((ICollection)Get(activeMenuField, "items")!).Count == 2,
+            mode + "chronicle contains only seen story and current wedding");
+        ClickableComponent early = activeMenuField.allClickableComponents.Single(c => c.myID == 2000);
+        activeMenuField.receiveLeftClick(early.bounds.Center.X, early.bounds.Center.Y);
+        Check(activeMenuField?.GetType().Name == "GalleryEventDetailMenu", mode + "early memory opens detail");
+        activeMenuField!.receiveGamePadButton(Buttons.B);
+        Check(activeMenuField?.GetType().Name == "GalleryMomentsMenu" && Equals(Get(Get(activeMenuField!, "state")!, "ChronicleView"), true),
+            mode + "back restores chronicle mode");
+        activeMenuField!.receiveGamePadButton(Buttons.Y);
+        Check(Equals(Get(Get(activeMenuField, "state")!, "ChronicleView"), false) && ((ICollection)Get(activeMenuField, "items")!).Count == 9,
+            mode + "Y restores favorites");
         Check(momentCount == 9, mode + "Treasured Moments combines 1 Wedding Memento + 8 Favorite stories (9 Polaroid cards)");
 
         // Verify left bottom row <-> bottom-left ribbons and centered right pager <-> right bottom row column-preserving Up/Down
@@ -553,6 +659,22 @@ internal static class Stage4RuntimeChecks
         Check(activeMenuField!.allClickableComponents.All(c => c.myID != 1007),
             mode + "Album no longer exposes intrusive top-right weather toggle component (1007)");
 
+        var album = activeMenuField;
+        var hotspot = ((Rectangle)Call(album!, "ToScreen", new Rectangle(576, 126, 38, 34))!).Center;
+        var before = Get(album!, "CurrentVariant");
+        album!.receiveLeftClick(hotspot.X, hotspot.Y);
+        var preview = Get(album, "CurrentVariant");
+        Check(!Equals(before, preview), mode + "preview cycles");
+        album.receiveRightClick(hotspot.X, hotspot.Y);
+        Check(ReferenceEquals(activeMenuField, album) && Equals(Get(album, "Pin"), preview), mode + "right click pins in place");
+        album.receiveRightClick(hotspot.X, hotspot.Y);
+        Check(ReferenceEquals(activeMenuField, album) && Get(album, "Pin") == null, mode + "right click unpins in place");
+        album.receiveGamePadButton(Buttons.Y);
+        Check(Equals(Get(album, "Pin"), preview), mode + "controller Y pins");
+        album.receiveRightClick(0, 0);
+        Check(!ReferenceEquals(activeMenuField, album), mode + "outside right click returns");
+        Call(app, "OpenCharacter", "Abigail");
+
         // Headless DrawPhoto safety (null SpriteBatch)
         Call(abigailPanel, "DrawPhoto", null, 0.75f, 0, 0);
 
@@ -562,9 +684,18 @@ internal static class Stage4RuntimeChecks
         Check(activeMenuField!.allClickableComponents.All(c => c.myID != 1007),
             mode + "Detail page no longer exposes intrusive top-right weather toggle component (1007)");
 
+        Check(Get(activeMenuField!, "branchProgress") is string, mode + "unlocked branching story shows progress");
+        ClickableComponent music = activeMenuField.allClickableComponents.Single(c => c.myID == 1008);
+        activeMenuField.receiveRightClick(music.bounds.Center.X, music.bounds.Center.Y);
+        Check(activeMenuField?.GetType().Name == "GalleryQueryMenu"
+            && Equals(Get(Get(Get(activeMenuField!, "state")!, "Filter")!, "Bgm"), "musicboxsong"),
+            mode + "right-click music badge opens filtered stories");
+        Call(app, "Back");
+        Check(activeMenuField?.GetType().Name == "GalleryEventDetailMenu", mode + "return to music detail");
+
         // Keyboard/controller Left from Source (1004) reaches bottom-left ribbon directly
-        Call(activeMenuField, "FocusComponent", 1004);
-        activeMenuField.receiveKeyPress(Keys.Left);
+        Call(activeMenuField!, "FocusComponent", 1004);
+        activeMenuField!.receiveKeyPress(Keys.Left);
         Check(activeMenuField.currentlySnappedComponent?.myID == 9100,
             mode + "Left from Source (1004) moves cleanly to Villagers ribbon tab (9100)");
 
@@ -649,6 +780,7 @@ internal static class Stage4RuntimeChecks
 
         object app = New("GalleryApplication", helper, monitor, catalogCache, photos, replayService,
             (Func<bool>)(() => unlockAll), (Action)(() => { }), appearance, sourceDetails, nameStore, favStore);
+        Set(app, "ScenicPins", New("ScenicPinStore", Path.Combine(virtualRoot, "user-data"), (Action<string>)(_ => { }), inMemFs));
         Set(app, "textures", textures);
 
         return (app, photoStore, favStore, nameStore, (FakeProxy)(object)monitor);
@@ -657,7 +789,7 @@ internal static class Stage4RuntimeChecks
     private static object MakeGalleryEvent(string id, string location, string rawKey, string npc, int points)
     {
         object identity = New("EventIdentity", "Data/Events/" + location, id);
-        string script = $"none/0 0/{npc} 5 5 2 farmer 5 6 0/speak {npc} \"Hello {id}\"/end";
+        string script = $"musicboxsong/0 0/{npc} 5 5 2 farmer 5 6 0/speak {npc} \"Hello {id}#$q 10 null#Pick?#$r 10 5 yes#Yes#$r 11 -5 no#No\"/end";
         object fragments = New("EventFragments", new[] { script }, Array.Empty<string>(), null, null, null, null);
         object resolved = New("ResolvedEvent", identity, location, rawKey, script, fragments, "def-" + id, "scr-" + id);
         var owners = Array.CreateInstance(Type("EventOwner"), 1);
@@ -772,5 +904,28 @@ internal static class Stage4RuntimeChecks
         assertions++;
         if (!condition)
             throw new InvalidOperationException("Stage4RuntimeChecks failed: " + message);
+    }
+}
+
+public class JukeboxAudioProbe : DispatchProxy
+{
+    public bool Playing, Paused;
+    public int Stops, Resumes;
+    public float Volume;
+
+    protected override object? Invoke(MethodInfo? method, object?[]? args)
+    {
+        switch (method!.Name)
+        {
+            case "Play": Playing = true; break;
+            case "Pause": Playing = false; Paused = true; break;
+            case "Resume": Playing = true; Paused = false; Resumes++; break;
+            case "Stop": Playing = false; Stops++; break;
+            case "SetVolume": Volume = (float)args![0]!; break;
+            case "get_IsPlaying": return Playing;
+            case "get_IsPaused": return Paused;
+            case "get_IsStopped": return !Playing && !Paused;
+        }
+        return null;
     }
 }

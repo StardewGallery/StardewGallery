@@ -93,7 +93,11 @@ internal sealed class EventLauncher
         {
             Game1.globalFadeToBlack(() =>
             {
-                if (stillActive?.Invoke() == false) return;
+                if (stillActive?.Invoke() == false)
+                {
+                    Game1.globalFadeToClear();
+                    return;
+                }
                 Game1.forceSnapOnNextViewportUpdate = true;
                 Start(() => location.startEvent(replayEvent));
                 Game1.globalFadeToClear();

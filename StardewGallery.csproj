@@ -3,7 +3,7 @@
     <TargetFramework>net6.0</TargetFramework>
     <RootNamespace>StardewGallery</RootNamespace>
     <AssemblyName>StardewGallery</AssemblyName>
-    <Version>2.12.0</Version>
+    <Version>2.13.0</Version>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -11,7 +11,8 @@
     <EnableModZip>true</EnableModZip>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     <!-- Source art for tools/Optimize-Assets.ps1; the game loads only the derived icons. -->
-    <IgnoreModFilePaths>assets/GalleryTabIcon-horizontal-v5.png</IgnoreModFilePaths>
+    <IgnoreModFilePaths>^assets[/\\]pic[/\\]|^assets[/\\]GalleryTabIcon-horizontal-v5\.png$</IgnoreModFilePaths>
+    <IgnoreModFilePatterns>$(IgnoreModFilePaths)</IgnoreModFilePatterns>
   </PropertyGroup>
 
   <ItemGroup>
@@ -40,6 +41,7 @@
     <None Remove="Checks\**\*" />
     <Compile Remove="PersistenceChecks\**\*.cs" />
     <None Remove="PersistenceChecks\**\*" />
+    <None Remove="assets\pic\**\*" />
     <None Remove="event-photos\**\*" />
     <None Remove="user-data\**\*" />
     <Compile Remove="release\**\*.cs" />

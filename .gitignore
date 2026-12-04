@@ -22,3 +22,4 @@ user-data/
 # Left over from versions before 2.10.0, which had the removed AI list.
 ai-mod-exclusion.json
 exclusion-cache/
+assets/pic/

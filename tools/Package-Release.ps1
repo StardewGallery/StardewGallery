@@ -24,6 +24,8 @@ $source = [IO.Compression.ZipFile]::OpenRead($builtZip)
 try {
     foreach ($entry in $source.Entries) {
         if (-not $entry.FullName.StartsWith('StardewGallery/', [StringComparison]::Ordinal) -or
+            $entry.FullName -match '(?i)^StardewGallery/assets/pic(/|$)' -or
+            $entry.FullName -match '(?i)\.(jpg|jpeg)$' -or
             $entry.FullName.Contains('..') -or $entry.FullName.Contains('\') -or
             $entry.FullName -match '(?i)(^|/)(config\.json|ai-mod-exclusion\.json|exclusion-cache|event-photos|user-data|diagnostics|backups|catalog-latest\.json|\.env)(/|$)' -or
             $entry.FullName -match '(?i)\.(cs|pdb|db|sqlite|sqlite3)(-wal|-shm)?$' -or

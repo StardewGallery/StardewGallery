@@ -16,6 +16,23 @@ internal static class Stage3Checks
                 throw new InvalidOperationException("Stage3 check failed: " + label);
         }
 
+        var id = new EventIdentity("Town", "901");
+        var caption = PolaroidCardLayout.BuildCaption(id, "Story", "Alex", "Town", "Spring 2", true, " Hello ");
+        Check(caption.Title == "Alex · Story" && caption.Stamp == "Spring 2 · Town" && caption.Quote == "Hello", "unlocked dated story caption");
+        caption = PolaroidCardLayout.BuildCaption(id, "Story", null, "Town", null, false, "secret");
+        Check(caption.Quote == null && caption.Stamp == "Town", "locked story hides dialogue");
+        caption = PolaroidCardLayout.BuildCaption(WeddingMemento.IdentityFor("Alex"), "Wedding", "Alex", "Album", "Spring 3", true, "secret");
+        Check(caption.Title == "Wedding" && caption.Stamp == "Spring 3" && caption.Quote == null, "dated wedding caption");
+        const string location = "艾米丽和海莉的家";
+        const string title = "10心事件 · 艾米丽和海莉的家";
+        Check(PolaroidCardLayout.BuildCaption(id, title, null, location, null, true, "台词").Stamp == "", "omit repeated location");
+        Check(PolaroidCardLayout.BuildCaption(id, title, null, location, "第 1 年 春 2 日", true, "台词").Stamp == "第 1 年 春 2 日", "date without repeated location");
+        string name = PolaroidCardLayout.BuildExportFileName("../A:B*?", new DateTime(2026,1,2,3,4,5), "../id");
+        Check(name == "Polaroid-A-B-20260102-030405-id.png", "both filename fields sanitized");
+        bool rejected = false;
+        try { PolaroidCardLayout.ResolveExportPath(".", "../outside.png"); }
+        catch (ArgumentException) { rejected = true; }
+        Check(rejected, "export rejects path traversal");
         VerifyFavoriteStore(Check);
         VerifyWeddingMementoStoreAndPermissions(Check);
         VerifyAutoMementoRulesAndGate(Check);

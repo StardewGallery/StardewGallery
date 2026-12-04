@@ -13,7 +13,9 @@ internal static class Stage4Checks
     internal static void Run()
     {
         assertions = 0;
+        CheckChronicle();
         CheckWholePagePagination();
+        CheckScenicRotation();
         CheckScenicWindowPalettes();
         CheckScenicWindowRulesAndHobbyAnimations();
         CheckScenicMeadowStroll();
@@ -21,6 +23,24 @@ internal static class Stage4Checks
         CheckStorySearchIndexEncounterAndDisplayTitles();
         CheckThreeRibbonNavigationAndSocialRoot();
         Console.WriteLine($"Stage 4 checks passed ({assertions} assertions).");
+    }
+
+    private static void CheckChronicle()
+    {
+        var dates = new Dictionary<string, StoryDateRecord?>
+        {
+            ["old"] = null, ["late"] = new(2, "spring", 1), ["snow"] = new(1, "winter", 1),
+            ["leaves"] = new(1, "fall", 1), ["sun"] = new(1, "summer", 1), ["next"] = new(1, "spring", 3),
+            ["a"] = new(1, "spring", 2, 2), ["z"] = new(1, "spring", 2, 1)
+        };
+        var seen = dates.Keys.ToHashSet(StringComparer.Ordinal);
+        var stories = seen.Append("unlocked-but-unseen").Select(id => new EventIdentity("Town", id));
+        var memories = StoryChronicleTimeline.Build(stories, seen,
+            [(WeddingMemento.IdentityFor("early wedding"), null), (WeddingMemento.IdentityFor("wedding"), new(1, "spring", 2))],
+            id => dates[id]).ToArray();
+        Check(memories.Select(m => m.Identity.EventId).SequenceEqual(
+            ["early wedding", "old", "wedding", "z", "a", "next", "sun", "leaves", "snow", "late"]),
+            "chronicle includes only experienced stories, with early memories, wedding and same-day order");
     }
 
     private static void CheckWholePagePagination()
@@ -47,6 +67,40 @@ internal static class Stage4Checks
             int vis = GalleryPagination.VisibleCount(page, 15, 6);
             Check(index >= first && index < first + vis, $"item {index} lands inside its resolved page [{first}..{first + vis - 1}]");
         }
+    }
+
+    private static void CheckScenicRotation()
+    {
+        string[] built = [ScenicWindowRules.Nature, ScenicWindowRules.Festival];
+        string[] pool = [.. built, "local:Grove"];
+        string Select(string mode, int seed, string[] candidates) => ScenicWindowRules.SelectVariant("Abigail", "Spring", seed, mode, candidates, [], null, null);
+        Check(ScenicWindowRules.AllBuiltInAssetPaths.Distinct().Count() == 24, "24 distinct scenic paths");
+        foreach (string season in new[] { "Spring", "Summer", "Fall", "Winter" })
+            foreach (int time in new[] { 900, 1700, 2100 })
+                foreach (string suite in built)
+                    Check(ScenicWindowRules.AllBuiltInAssetPaths.Contains(ScenicWindowRules.ResolveAssetPath(season, time, suite)), "suite mapping");
+        Check(Select("NatureOnly", 5, pool) == built[0] && Select("FestivalOnly", 5, pool) == built[1], "suite filters");
+        Check(Select("CustomOnly", 5, pool) == pool[2] && Select("CustomOnly", 5, built) == Select("SmartAffinity", 5, built), "custom fallback");
+        Check(Enumerable.Range(0, 300).All(day => Select("Random", day, pool) == Select("Random", day, pool)), "stable daily rotation");
+        Check(Enumerable.Range(0, 400).Count(day => Select("SmartAffinity", day, pool) == built[0]) is > 260 and < 340, "nature affinity");
+        string root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(root, "Spring");
+        Directory.CreateDirectory(folder);
+        try
+        {
+            byte[] header = [137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,96,0,0,0,68,8,2,0,0,0];
+            foreach (int scale in new[] { 1, 2, 4, 3 })
+            {
+                System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(16), 96 * scale);
+                System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(20), 68 * scale);
+                Check(CustomBackdropCatalog.ValidHeader(new MemoryStream(header)) == (scale != 3), "PNG scales");
+                if (scale == 1)
+                    foreach (string phase in new[] { "day", "Dusk", "NIGHT" }) File.WriteAllBytes(Path.Combine(folder, $"Grove-{phase}.png"), header);
+            }
+            var groups = CustomBackdropCatalog.Build(root, "Spring", new Dictionary<string, CustomBackdropManifestEntry>(), msg => throw new Exception(msg));
+            Check(groups.Count == 1 && groups["local:Grove"].NightAsset.EndsWith("Grove-NIGHT.png"), "phase grouping");
+        }
+        finally { Directory.Delete(root, true); }
     }
 
     private static void CheckScenicWindowPalettes()

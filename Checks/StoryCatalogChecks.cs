@@ -69,6 +69,17 @@ internal static class StoryCatalogChecks
             Entry("spouse-bed/B", "none|0 0|Abigail 1 1 2|speak Abigail hello|end"),
             Entry("named-romance-scene", "none|0 0|Abigail 1 1 2|speak Abigail hello|end")
         ];
+        var multi = Entry("multi/e heart", "none|0 0|farmer 1 1 2|fork branch|end",
+            fragments: ["addActor Lewis|end", "move Abigail 1 0 2|end"]);
+        for (int pass = 0; pass < 2; pass++)
+        {
+            var continuation = builder.Build(characters, [multi, source[0]]).AnalyzedEvents[0];
+            Check(continuation.Kind == StoryKind.Heart && !continuation.IsControllerEvent
+                && continuation.Ownership.Kind == OwnershipKind.Inherited
+                && continuation.Ownership.Owners.Single().Name == "Abigail"
+                && continuation.RelatedNpcNames.SequenceEqual(["Lewis"]),
+                "multi-fragment continuation preserves inherited owner, actors and classification across builds");
+        }
         GalleryCatalogBuildResult result = builder.Build(characters, source);
         GalleryCatalog catalog = result.Catalog;
         GalleryEvent Get(string id) => catalog.Find(new EventIdentity("Data/Events/Town", id))!;

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 using StardewModdingAPI;
@@ -9,7 +10,11 @@ internal sealed class GalleryPhotos(IModHelper helper, IMonitor monitor, Action<
 {
     private EventPhotoStore? store;
     private CaptureRequest? request;
-    private bool? hiddenSkip;
+    private EventPhotoStore? nextStore;
+    private (Event Target, bool Skippable)? hiddenSkip;
+    private Task writer = Task.CompletedTask;
+    private readonly ConcurrentQueue<(EventPhotoStore Store, EventIdentity Identity, bool Silent, Exception? Error)> completed = new();
+    private readonly Dictionary<string, long> retryAfterMs = [];
     private readonly Dictionary<string, CachedTexture> thumbnails = [];
     private readonly Dictionary<string, CachedTexture> previews = [];
     private long cacheClock;
@@ -25,6 +30,18 @@ internal sealed class GalleryPhotos(IModHelper helper, IMonitor monitor, Action<
         internal long Used { get; set; } = used;
     }
 
+    private Texture2D? polaroidFrame;
+    internal Texture2D? PolaroidFrame()
+    {
+        if (polaroidFrame is { IsDisposed: false }) return polaroidFrame;
+        try { return polaroidFrame = helper.ModContent.Load<Texture2D>("assets/PolaroidCardFrame.png"); }
+        catch (Exception error)
+        {
+            monitor.LogOnce($"Could not load the Polaroid frame: {error.Message}", LogLevel.Warn);
+            return null;
+        }
+    }
+
     internal bool Pending => request is not null;
     internal bool Ready => store is not null;
     internal string RootDirectory => store?.RootDirectory ?? Path.Combine(helper.DirectoryPath, "event-photos");
@@ -35,7 +52,10 @@ internal sealed class GalleryPhotos(IModHelper helper, IMonitor monitor, Action<
     internal void Load(SaveProfileKey profile)
     {
         Dispose();
-        store = new EventPhotoStore(Path.Combine(helper.DirectoryPath, "event-photos"), profile, text => monitor.Log(text, LogLevel.Warn));
+        var loaded = new EventPhotoStore(Path.Combine(helper.DirectoryPath, "event-photos"), profile, text => monitor.Log(text, LogLevel.Warn));
+        // A timed-out writer may still be committing to this same profile.
+        if (writer.IsCompleted) store = loaded;
+        else nextStore = loaded;
     }
 
     internal EventPhotoSet Read(EventIdentity identity) => store?.Read(identity) ?? new([], null, ReadOnly: true);
@@ -46,7 +66,10 @@ internal sealed class GalleryPhotos(IModHelper helper, IMonitor monitor, Action<
     internal void Adopt(EventIdentity current, EventIdentity former)
     {
         if (store?.Adopt(current, former) == true)
-            ClearTextures();
+        {
+            InvalidateTextures(current);
+            InvalidateTextures(former);
+        }
     }
 
     internal void Request(EventIdentity identity, Event playing)
@@ -54,7 +77,10 @@ internal sealed class GalleryPhotos(IModHelper helper, IMonitor monitor, Action<
         if (store is null)
             return;
         if (request is null)
-            request = new(store, identity, playing);
+        {
+            if (writer.IsCompleted)
+                request = new(store, identity, playing);
+        }
         else if (request.Silent && ReferenceEquals(request.Event, playing) && request.Identity == identity)
             request = request with { Silent = false };
     }
@@ -67,8 +93,17 @@ internal sealed class GalleryPhotos(IModHelper helper, IMonitor monitor, Action<
 
     internal void Update(Event? playing)
     {
+        DrainCompleted();
+        if (nextStore is not null && writer.IsCompleted)
+        {
+            store = nextStore;
+            nextStore = null;
+        }
         if (request is not null && (!ReferenceEquals(request.Event, playing) || !ReferenceEquals(request.Store, store)))
+        {
+            RestoreHiddenSkip();
             request = null;
+        }
     }
 
     internal void Capture(SpriteBatch batch, Event? playing)
@@ -83,10 +118,15 @@ internal sealed class GalleryPhotos(IModHelper helper, IMonitor monitor, Action<
         }
         finally
         {
-            if (hiddenSkip is { } skippable)
-                capture.Event.skippable = skippable;
-            hiddenSkip = null;
+            RestoreHiddenSkip();
         }
+    }
+
+    private void RestoreHiddenSkip()
+    {
+        if (hiddenSkip is { } hidden)
+            hidden.Target.skippable = hidden.Skippable;
+        hiddenSkip = null;
     }
 
     /// <summary>Hide the event's skip button for the frame being photographed; it is drawn with the world.</summary>
@@ -94,7 +134,7 @@ internal sealed class GalleryPhotos(IModHelper helper, IMonitor monitor, Action<
     {
         if (request is null || playing is null || !ReferenceEquals(request.Event, playing) || hiddenSkip is not null)
             return;
-        hiddenSkip = playing.skippable;
+        hiddenSkip = (playing, playing.skippable);
         playing.skippable = false;
     }
 
@@ -125,27 +165,71 @@ internal sealed class GalleryPhotos(IModHelper helper, IMonitor monitor, Action<
             target.GetData(pixels);
             if (Array.TrueForAll(pixels, pixel => pixel.A == 0))
                 throw new InvalidOperationException($"The bound render target ({target.Name}) holds no world image.");
-            using Texture2D original = new(batch.GraphicsDevice, target.Width, target.Height);
-            original.SetData(pixels);
-            using Texture2D thumbnail = Reduced(batch.GraphicsDevice, pixels, target.Width, target.Height, 512, 288);
-            capture.Store.Add(capture.Identity, Encode(original), Encode(thumbnail), capture.WeddingDate);
-            ClearTextures();
-            if (!capture.Silent)
+            byte[] rgba = new byte[pixels.Length * 4];
+            for (int i = 0; i < pixels.Length; i++)
             {
-                notify("photo.captured", false);
-                Game1.playSound("cameraNoise");
+                rgba[i * 4] = pixels[i].R;
+                rgba[i * 4 + 1] = pixels[i].G;
+                rgba[i * 4 + 2] = pixels[i].B;
+                rgba[i * 4 + 3] = pixels[i].A;
             }
+            QueueWrite(capture.Store, capture.Identity, capture.Silent, capture.WeddingDate, rgba, target.Width, target.Height);
         }
         catch (Exception error)
         {
-            if (capture.Silent)
-                monitor.LogOnce($"Auto-memento capture skipped for {capture.Identity}: {error.Message}", LogLevel.Warn);
-            else
+            CaptureFailed(capture.Identity, capture.Silent, error);
+        }
+    }
+
+    private void QueueWrite(EventPhotoStore destination, EventIdentity identity, bool silent, WeddingDateRecord? weddingDate,
+        byte[] rgba, int width, int height)
+    {
+        writer = writer.ContinueWith(_ =>
+        {
+            Exception? failure = null;
+            try
             {
-                monitor.Log($"Event screenshot failed: {error}", LogLevel.Error);
-                notify("photo.failed", true);
+                byte[] reduced = ManagedPngEncoder.ResizeRgba(rgba, width, height, 512, 288, out int w, out int h);
+                destination.Add(identity, ManagedPngEncoder.EncodeRgba(rgba, width, height),
+                    ManagedPngEncoder.EncodeRgba(reduced, w, h), weddingDate);
+            }
+            catch (Exception error) { failure = error; }
+            completed.Enqueue((destination, identity, silent, failure));
+        }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+    }
+
+    private void DrainCompleted()
+    {
+        while (completed.TryDequeue(out var result))
+        {
+            bool current = ReferenceEquals(result.Store, store);
+            if (result.Error is { } error)
+                CaptureFailed(result.Identity, result.Silent || !current, error);
+            else if (current)
+            {
+                InvalidateTextures(result.Identity);
+                if (!result.Silent)
+                {
+                    notify("photo.captured", false);
+                    Game1.playSound("cameraNoise");
+                }
             }
         }
+    }
+
+    private void CaptureFailed(EventIdentity identity, bool silent, Exception error)
+    {
+        if (silent)
+            monitor.LogOnce($"Auto-memento capture skipped for {identity}: {error.Message}", LogLevel.Warn);
+        else
+            ReportFailure(error);
+    }
+
+    internal void FlushPending()
+    {
+        if (!writer.Wait(TimeSpan.FromSeconds(5)))
+            monitor.Log("Photo write is still finishing in the background.", LogLevel.Warn);
+        DrainCompleted();
     }
 
     internal Texture2D? Cover(EventIdentity identity)
@@ -153,6 +237,18 @@ internal sealed class GalleryPhotos(IModHelper helper, IMonitor monitor, Action<
         string? id = Read(identity).CoverId;
         return id is null ? null : Image(identity, id, preview: false);
     }
+
+    internal string? SourceImagePath(EventIdentity identity, string id)
+    {
+        if (store == null) return null;
+        string original = store.ImagePath(identity, id, thumbnail: false);
+        if (File.Exists(original)) return original;
+        string thumbnail = store.ImagePath(identity, id, thumbnail: true);
+        return File.Exists(thumbnail) ? thumbnail : null;
+    }
+
+    internal void ReportExportFailure(Exception error)
+        => monitor.Log($"Polaroid export failed ({error.GetType().Name}, HRESULT {error.HResult:X8}).", LogLevel.Error);
 
     internal Texture2D? Image(EventIdentity identity, string id, bool preview)
     {
@@ -165,12 +261,15 @@ internal sealed class GalleryPhotos(IModHelper helper, IMonitor monitor, Action<
             hit.Used = ++cacheClock;
             return hit.Texture;
         }
-        Texture2D? texture = null;
+        if (retryAfterMs.TryGetValue(path, out long retry) && Environment.TickCount64 < retry)
+            return null;
+        Texture2D texture;
         try
         {
-            if (!File.Exists(store.ImagePath(identity, id)))
-                throw new FileNotFoundException("Original photo is missing.");
-            using FileStream file = File.OpenRead(path);
+            string targetPath = path;
+            if (!File.Exists(targetPath))
+                targetPath = store.ImagePath(identity, id, thumbnail: preview);
+            using FileStream file = File.OpenRead(targetPath);
             EventPhotoStore.ValidatePng(file);
             file.Position = 0;
             using Texture2D source = Texture2D.FromStream(Game1.graphics.GraphicsDevice, file);
@@ -182,7 +281,10 @@ internal sealed class GalleryPhotos(IModHelper helper, IMonitor monitor, Action<
         {
             // A missing or damaged photo is reported once per session, not on every cache refresh.
             monitor.LogOnce($"Photo unavailable; using placeholder: {Path.GetFileName(path)}: {error.Message}", LogLevel.Warn);
+            retryAfterMs[path] = Environment.TickCount64 + 3000;
+            return null;
         }
+        retryAfterMs.Remove(path);
         cache[path] = new(texture, ++cacheClock);
         int limit = preview ? 2 : 24;
         if (cache.Count > limit)
@@ -197,13 +299,13 @@ internal sealed class GalleryPhotos(IModHelper helper, IMonitor monitor, Action<
     internal void SetCover(EventIdentity identity, string? id)
     {
         try { (store ?? throw new InvalidOperationException("No save loaded.")).SetCover(identity, id); }
-        finally { ClearTextures(); }
+        finally { InvalidateTextures(identity); }
     }
 
     internal void Archive(EventIdentity identity, string id)
     {
         try { (store ?? throw new InvalidOperationException("No save loaded.")).Archive(identity, id); }
-        finally { ClearTextures(); }
+        finally { InvalidateTextures(identity); }
     }
 
     internal void ReportFailure(Exception error)
@@ -237,20 +339,38 @@ internal sealed class GalleryPhotos(IModHelper helper, IMonitor monitor, Action<
         return texture;
     }
 
-    private static byte[] Encode(Texture2D texture)
+    internal void InvalidateTextures(EventIdentity identity)
     {
-        using MemoryStream file = new();
-        texture.SaveAsPng(file, texture.Width, texture.Height);
-        return file.ToArray();
+        if (store is null) return;
+        string directory = store.EventDirectory(identity);
+        bool InDirectory(string path) => Path.GetDirectoryName(path) == directory;
+        foreach (var cache in new[] { thumbnails, previews })
+        {
+            foreach (string path in cache.Keys.Where(InDirectory).ToArray())
+            {
+                cache[path].Texture?.Dispose();
+                cache.Remove(path);
+            }
+        }
+        foreach (string path in retryAfterMs.Keys.Where(InDirectory).ToArray())
+            retryAfterMs.Remove(path);
     }
 
     internal void ReleasePreviews() => Clear(previews);
-    internal void ClearTextures() { Clear(thumbnails); Clear(previews); }
+    internal void ClearTextures() { Clear(thumbnails); Clear(previews); retryAfterMs.Clear(); }
     private static void Clear(Dictionary<string, CachedTexture> cache)
     {
         foreach (CachedTexture item in cache.Values)
             item.Texture?.Dispose();
         cache.Clear();
     }
-    public void Dispose() { request = null; store = null; ClearTextures(); }
+    public void Dispose()
+    {
+        RestoreHiddenSkip();
+        request = null;
+        FlushPending();
+        store = null;
+        nextStore = null;
+        ClearTextures();
+    }
 }

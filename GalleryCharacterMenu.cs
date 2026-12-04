@@ -104,6 +104,32 @@ internal sealed class GalleryCharacterMenu : IClickableMenu
         RecalculateLayout();
     }
 
+    private string? scenicPreview;
+    private static Rectangle ScenicHotspot => Bounds((576, 126, 38, 34));
+    private string Season => Game1.currentSeason ?? "spring";
+    private string? Pin => context.ScenicPins?.Get(character.Name);
+    internal string CurrentVariant => context.ScenicRenderer?.Select(character.Name, Season, scenicPreview, Pin)
+        ?? scenicPreview ?? Pin ?? ScenicWindowRules.Nature;
+
+    internal void CycleScenic(int direction)
+    {
+        var pool = context.ScenicRenderer?.Pool(Season) ?? [ScenicWindowRules.Nature, ScenicWindowRules.Festival];
+        if (pool.Length == 0)
+            return;
+        int index = Array.FindIndex(pool, id => string.Equals(id, CurrentVariant, StringComparison.OrdinalIgnoreCase));
+        if (index < 0)
+            index = 0;
+        scenicPreview = pool[((index + direction) % pool.Length + pool.Length) % pool.Length];
+        Game1.playSound("smallSelect");
+    }
+
+    internal void ToggleScenicPin()
+    {
+        string variant = CurrentVariant;
+        if (context.ScenicPins?.Set(character.Name, string.Equals(Pin, variant, StringComparison.OrdinalIgnoreCase) ? null : variant) == true)
+            Game1.playSound("smallSelect");
+    }
+
     public override void performHoverAction(int x, int y)
     {
         if (lastMouse != new Point(x, y))
@@ -131,6 +157,7 @@ internal sealed class GalleryCharacterMenu : IClickableMenu
     public override void receiveLeftClick(int x, int y, bool playSound = true)
     {
         (x, y) = ToLogical(x, y);
+        if (ScenicHotspot.Contains(x, y)) { CycleScenic(1); return; }
         if (upperRightCloseButton?.bounds.Contains(x, y) == true)
         {
             SaveState();
@@ -168,7 +195,12 @@ internal sealed class GalleryCharacterMenu : IClickableMenu
         }
     }
 
-    public override void receiveRightClick(int x, int y, bool playSound = true) => Return();
+    public override void receiveRightClick(int x, int y, bool playSound = true)
+    {
+        (x, y) = ToLogical(x, y);
+        if (ScenicHotspot.Contains(x, y)) { ToggleScenicPin(); return; }
+        Return();
+    }
 
     public override void receiveKeyPress(Keys key)
     {
@@ -200,6 +232,8 @@ internal sealed class GalleryCharacterMenu : IClickableMenu
 
     public override void receiveGamePadButton(Buttons button)
     {
+        if (button == Buttons.Y) { ToggleScenicPin(); return; }
+        if (button is Buttons.LeftTrigger or Buttons.RightTrigger) { CycleScenic(button == Buttons.LeftTrigger ? -1 : 1); return; }
         if (button == Buttons.B)
         {
             Return();
@@ -400,10 +434,23 @@ internal sealed class GalleryCharacterMenu : IClickableMenu
         int focusedId = currentlySnappedComponent?.myID ?? -1;
 
         GalleryDrawing.BeginScaled(b, menuScale, drawOffsetX, drawOffsetY);
+        leftPanel.Variant = CurrentVariant;
         leftPanel.DrawPhoto(b, menuScale, drawOffsetX, drawOffsetY);
         b.Draw(background, new Rectangle(0, 0, width, height), Color.White);
         GalleryBookChrome.DrawRibbonTabs(b, GalleryBookTab.Villagers, focusedId, showFocus, new Point(mouseX, mouseY), i18n, out string? hoverTooltip, albumPage: true);
         GalleryBookChrome.DrawPageTitle(b, i18n.Get("album.title", new { name = character.DisplayName }), menuScale, drawOffsetX, drawOffsetY);
+        bool pinned = string.Equals(leftPanel.Variant, Pin, StringComparison.OrdinalIgnoreCase);
+        Rectangle hotspot = ScenicHotspot;
+        if (pinned || Bounds(GallerySpreadLayout.PortraitBounds).Contains(mouseX, mouseY))
+        {
+            Color ink = pinned ? new Color(234, 161, 56) : Color.Wheat * .65f;
+            b.Draw(Game1.staminaRect, new Rectangle(hotspot.Center.X - 6, hotspot.Center.Y - 8, 12, 5), ink);
+            b.Draw(Game1.staminaRect, new Rectangle(hotspot.Center.X - 4, hotspot.Center.Y - 3, 8, 5), ink);
+            b.Draw(Game1.staminaRect, new Rectangle(hotspot.Center.X - 1, hotspot.Center.Y + 2, 2, 8), ink);
+        }
+        if (hotspot.Contains(mouseX, mouseY))
+            hoverTooltip = i18n.Get(pinned ? "scenic.hotspot-pinned" : "scenic.hotspot-unpinned", new {
+                scene = context.ScenicRenderer?.DisplayName(Season, leftPanel.Variant, i18n) ?? leftPanel.Variant });
         leftPanel.DrawInformation(b);
 
         int first = GalleryPagination.FirstIndex(currentPage, items.Count, PageSize);

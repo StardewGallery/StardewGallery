@@ -60,68 +60,40 @@ internal static class SafeGameQuery
     private static readonly string[] MailTypes = ["any", "received", "mailbox", "tomorrow"];
 
     internal static bool TryParse(string text, out IReadOnlyList<SafeQueryClause> clauses)
-        => TryParseDepth(text, 0, out clauses);
-
-    private static bool TryParseDepth(string text, int depth, out IReadOnlyList<SafeQueryClause> clauses)
     {
         List<SafeQueryClause> parsed = [];
-        clauses = parsed;
-        if (depth > MaxAnyDepth || string.IsNullOrWhiteSpace(text) || GameQuerySplit.HasUnclosedQuote(text, ','))
-            return false;
-        foreach (string segment in GameQuerySplit.Clauses(text))
-        {
-            if (GameQuerySplit.HasUnclosedQuote(segment, ' ') || !TryParseClause(segment, depth, out SafeQueryClause? clause))
-            {
-                clauses = [];
-                return false;
-            }
-            parsed.Add(clause!);
-        }
-        return parsed.Count > 0;
+        bool supported = Scan(text, 0, parsed) == Diagnostic.Supported;
+        clauses = supported ? parsed : [];
+        return supported;
     }
 
-    /// <summary>The i18n key explaining why a query can't be evaluated safely, or null when it can.</summary>
-    internal static string? UnknownReasonKey(string text)
-    {
-        if (TryParse(text, out _))
-            return null;
-        List<string> names = [];
-        if (!CollectClauseNames(text, 0, names))
-            return "event-detail.unknown.invalid";
-        if (names.Any(RandomQueries.Contains))
-            return "event-detail.unknown.random";
-        if (names.Any(name => !VanillaQueries.Contains(name)))
-            return "event-detail.unknown.query-custom";
-        return "event-detail.unknown.query-unsupported";
-    }
+    private enum Diagnostic { Supported, Unsupported, Custom, Random, Invalid }
 
-    private static bool CollectClauseNames(string text, int depth, List<string> names)
+    internal static string? UnknownReasonKey(string text) => Scan(text, 0, null) switch
     {
-        if (depth > MaxAnyDepth || string.IsNullOrWhiteSpace(text) || GameQuerySplit.HasUnclosedQuote(text, ','))
-            return false;
-        string[] segments = GameQuerySplit.Clauses(text);
-        if (segments.Length == 0)
-            return false;
-        foreach (string segment in segments)
+        Diagnostic.Invalid => "event-detail.unknown.invalid",
+        Diagnostic.Random => "event-detail.unknown.random",
+        Diagnostic.Custom => "event-detail.unknown.query-custom",
+        Diagnostic.Unsupported => "event-detail.unknown.query-unsupported",
+        _ => null
+    };
+
+    private static Diagnostic Scan(string text, int depth, List<SafeQueryClause>? parsed)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return Diagnostic.Invalid;
+        bool quoted = false;
+        for (int i = 0; i < text.Length; i++)
+            if (text[i] == '"' && (i == 0 || text[i - 1] != '\\'))
+                quoted = !quoted;
+        if (quoted) return Diagnostic.Invalid;
+
+        Diagnostic result = Diagnostic.Supported;
+        foreach (string segment in GameQuerySplit.SplitQuoteAware(text, ',', StringSplitOptions.TrimEntries, keepQuotesAndEscapes: true))
         {
-            if (GameQuerySplit.HasUnclosedQuote(segment, ' '))
-                return false;
-            string[] tokens = GameQuerySplit.Arguments(segment);
-            if (tokens.Length == 0 || tokens.Any(string.IsNullOrWhiteSpace))
-                return false;
-            string name = tokens[0].StartsWith('!') ? tokens[0][1..] : tokens[0];
-            // A fully quoted query ("PLAYER_HEARTS ...") has spaces in tokens[0]; "!!SEASON" still starts with '!'.
-            if (name.Length == 0 || name.StartsWith('!') || name.Any(char.IsWhiteSpace))
-                return false;
-            names.Add(name);
-            if (name.Equals("ANY", StringComparison.OrdinalIgnoreCase) && tokens.Length >= 2 && depth < MaxAnyDepth)
-            {
-                for (int i = 1; i < tokens.Length; i++)
-                    if (!CollectClauseNames(tokens[i], depth + 1, names))
-                        return false;
-            }
+            Diagnostic reason = ScanClause(segment, depth, parsed);
+            if (reason > result) result = reason;
         }
-        return true;
+        return result;
     }
 
     /// <summary>
@@ -138,39 +110,42 @@ internal static class SafeGameQuery
             return [];
         List<SafeQueryClause> clauses = [];
         foreach (string segment in segments)
-            if (TryParseClause(segment, 0, out SafeQueryClause? clause))
-                clauses.Add(clause!);
+            ScanClause(segment, 0, clauses);
         return clauses;
     }
 
-    private static bool TryParseClause(string segment, int depth, out SafeQueryClause? clause)
+    private static Diagnostic ScanClause(string segment, int depth, List<SafeQueryClause>? parsed)
     {
-        clause = null;
         string[] tokens = GameQuerySplit.Arguments(segment);
-        if (tokens.Length == 0 || tokens.Any(string.IsNullOrWhiteSpace))
-            return false;
-        // GameStateQuery.Parse strips one '!'; "!!NAME" names no query.
+        int space = segment.IndexOf(' ');
+        if (tokens.Length == 0 || tokens.Any(string.IsNullOrWhiteSpace)
+            || segment.AsSpan(0, space >= 0 ? space : segment.Length).Contains('"'))
+            return Diagnostic.Invalid;
         bool negated = tokens[0].StartsWith('!');
         string name = (negated ? tokens[0][1..] : tokens[0]).ToUpperInvariant();
-        string[] a = tokens[1..];
-        if (name == "ANY")
+        if (name.Length == 0 || name.StartsWith('!') || name.Any(char.IsWhiteSpace))
+            return Diagnostic.Invalid;
+        if (RandomQueries.Contains(name)) return Diagnostic.Random;
+        if (!VanillaQueries.Contains(name)) return Diagnostic.Custom;
+        string[] args = tokens[1..];
+        if (name != "ANY")
         {
-            if (a.Length == 0 || depth >= MaxAnyDepth)
-                return false;
-            IReadOnlyList<SafeQueryClause>[] subQueries = new IReadOnlyList<SafeQueryClause>[a.Length];
-            for (int i = 0; i < a.Length; i++)
-            {
-                if (!TryParseDepth(a[i], depth + 1, out IReadOnlyList<SafeQueryClause> subClauses))
-                    return false;
-                subQueries[i] = subClauses;
-            }
-            clause = new(name, a, negated, subQueries);
-            return true;
+            if (!IsValid(name, args)) return Diagnostic.Unsupported;
+            parsed?.Add(new(name, args, negated));
+            return Diagnostic.Supported;
         }
-        if (!IsValid(name, a))
-            return false;
-        clause = new(name, a, negated);
-        return true;
+        if (args.Length == 0 || depth >= MaxAnyDepth) return Diagnostic.Unsupported;
+        var children = parsed is null ? null : new IReadOnlyList<SafeQueryClause>[args.Length];
+        Diagnostic result = Diagnostic.Supported;
+        for (int i = 0; i < args.Length; i++)
+        {
+            List<SafeQueryClause>? child = parsed is null ? null : new();
+            Diagnostic reason = Scan(args[i], depth + 1, child);
+            if (reason > result) result = reason;
+            if (children is not null) children[i] = child!;
+        }
+        if (result == Diagnostic.Supported) parsed?.Add(new(name, args, negated, children));
+        return result;
     }
 
     private static bool IsValid(string name, string[] a)

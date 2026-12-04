@@ -40,9 +40,37 @@ internal sealed class GalleryCatalogCache(IMonitor monitor, Func<bool> debugDiag
     private bool? candidatesForUpgradedTrailer;
     private (CatalogInputs Inputs, GalleryCatalog Catalog)? latest;
 
+    private int dirtyVersion;
+    private readonly Dictionary<string, bool> socialAssetCache = new(StringComparer.Ordinal);
+    private readonly record struct LiveState(int Version, bool Upgraded, Farmer Player, Event? Event, int Friends, ulong Checksum);
+    private LiveState? verifiedState;
+
+    private LiveState ReadLiveState(bool upgraded)
+    {
+        ulong sum = 0;
+        int count = 0;
+        foreach (var pair in Game1.player.friendshipData.Pairs)
+        {
+            // Sum independent per-name hashes so dictionary iteration order is irrelevant.
+            ulong hash = 14695981039346656037UL;
+            foreach (char c in pair.Key)
+                hash = unchecked((hash ^ c) * 1099511628211UL);
+            hash = unchecked((hash ^ (uint)pair.Value.Points) * 1099511628211UL);
+            hash = unchecked((hash ^ (uint)pair.Value.Status) * 1099511628211UL);
+            // Mix each row before summing so swapping two villagers' points changes the result.
+            hash = unchecked((hash ^ (hash >> 33)) * 0xff51afd7ed558ccdUL);
+            sum = unchecked(sum + (hash ^ (hash >> 33)));
+            count++;
+        }
+        return new(dirtyVersion, upgraded, Game1.player, Game1.currentLocation?.currentEvent, count, sum);
+    }
+
     internal void Invalidate()
     {
         eventCandidates?.Invalidate();
+        dirtyVersion++;
+        socialAssetCache.Clear();
+        verifiedState = null;
         latest = null;
     }
 
@@ -77,14 +105,22 @@ internal sealed class GalleryCatalogCache(IMonitor monitor, Func<bool> debugDiag
     {
         if (string.IsNullOrWhiteSpace(assetName))
             return null;
-        if (Game1.content is not null && Game1.content.DoesAssetExist<Dictionary<string, string>>(assetName))
-            return Game1.content.Load<Dictionary<string, string>>(assetName);
-        if (Game1.currentLocation is { } currentLoc
-            && currentLoc.TryGetLocationEvents(out string locAsset, out Dictionary<string, string> locEvents)
-            && locAsset.Replace('\\', '/').Equals(assetName.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase))
+        try
         {
-            return locEvents;
+            if (Game1.content is not null && Game1.content.DoesAssetExist<Dictionary<string, string>>(assetName))
+                return Game1.content.Load<Dictionary<string, string>>(assetName);
         }
+        catch (Exception) { /* Try the current location below. */ }
+        try
+        {
+            if (Game1.currentLocation is { } currentLoc
+                && currentLoc.TryGetLocationEvents(out string locAsset, out Dictionary<string, string> locEvents)
+                && locAsset.Replace('\\', '/').Equals(assetName.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase))
+            {
+                return locEvents;
+            }
+        }
+        catch (Exception) { /* Both sources are unavailable. */ }
         return null;
     }
 
@@ -98,11 +134,23 @@ internal sealed class GalleryCatalogCache(IMonitor monitor, Func<bool> debugDiag
         }
         ResolvedEventIndex index = (eventCandidates ??= new(
             () => ResolvedEventIndex.ReadCurrentCandidates(eventAssets, eventReader))).GetCurrent();
+        // GetCurrent reselects live variants and returns a fresh list even when all selections are identical.
+        IReadOnlyList<ResolvedEvent> eventsNow = index.CurrentEvents;
+        if (latest is { } previous && previous.Inputs.Events.SequenceEqual(eventsNow, ReferenceEqualityComparer.Instance))
+            eventsNow = previous.Inputs.Events;
+        LiveState state = ReadLiveState(candidatesForUpgradedTrailer.Value);
+        if (latest is { } hit && verifiedState == state && hit.Inputs.Spouse == Game1.player.spouse
+            && ReferenceEquals(hit.Inputs.Events, eventsNow))
+            return hit.Catalog;
         IReadOnlyList<GalleryCharacter> characters = ScanCharacters();
-        CatalogInputs inputs = new(index.CurrentEvents, characters, Game1.player.spouse);
+        CatalogInputs inputs = new(eventsNow, characters, Game1.player.spouse);
         // Variant selection and characters follow the live game, so compare them; asset changes call Invalidate.
         if (latest is { } cached && cached.Inputs.Matches(inputs))
+        {
+            latest = (inputs, cached.Catalog);
+            verifiedState = state;
             return cached.Catalog;
+        }
         GalleryCatalogBuildResult build = galleryBuilder.Build(characters, index.CurrentEvents);
         // Origins are display/query metadata only; they never change classification, unlocks or replay.
         GalleryCatalog built = build.Catalog with
@@ -220,6 +268,7 @@ internal sealed class GalleryCatalogCache(IMonitor monitor, Func<bool> debugDiag
             }, monitor);
             monitor.Log($"详细扫描诊断已写入 {Path.Combine(GalleryDiagnostics.DirectoryPath, "catalog-latest.json")}。", LogLevel.Info);
         }
+        verifiedState = state;
         latest = (inputs, catalog);
         return catalog;
     }
@@ -294,13 +343,14 @@ internal sealed class GalleryCatalogCache(IMonitor monitor, Func<bool> debugDiag
         return result;
     }
 
-    private static bool HasSocialAssets(string name)
+    private bool HasSocialAssets(string name)
     {
         if (!NPC.TryGetData(name, out _) || !NPC.CanSocializePerData(name, Game1.getLocationFromName("Town")))
             return false;
 
         string textureName = NPC.getTextureNameForCharacter(name);
-        return Game1.content.DoesAssetExist<Texture2D>($"Characters\\{textureName}")
+        if (socialAssetCache.TryGetValue(textureName, out bool exists)) return exists;
+        return socialAssetCache[textureName] = Game1.content.DoesAssetExist<Texture2D>($"Characters\\{textureName}")
             && Game1.content.DoesAssetExist<Texture2D>($"Portraits\\{textureName}");
     }
 }

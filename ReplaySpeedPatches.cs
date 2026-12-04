@@ -31,7 +31,28 @@ internal static class ReplaySpeedPatches
     internal static void Apply(IModHelper helper, ReplayCoordinator coordinator)
     {
         replay = coordinator;
-        Harmony harmony = new(helper.ModRegistry.ModID);
+        Harmony harmony = new(helper.ModRegistry.ModID + ".ReplaySpeed");
+        try
+        {
+            Install(harmony);
+        }
+        catch
+        {
+            reversePatchesReady = false;
+            harmony.UnpatchAll(harmony.Id);
+            throw;
+        }
+    }
+
+    internal static void Unpatch(string modId)
+    {
+        reversePatchesReady = false;
+        Harmony harmony = new(modId + ".ReplaySpeed");
+        harmony.UnpatchAll(harmony.Id);
+    }
+
+    private static void Install(Harmony harmony)
+    {
         MethodInfo eventUpdate = AccessTools.Method(typeof(Event), nameof(Event.Update));
         MethodInfo dialogueUpdate = AccessTools.Method(typeof(DialogueBox), nameof(DialogueBox.update));
         MethodInfo dialogueDraw = AccessTools.Method(typeof(DialogueBox), nameof(DialogueBox.draw), [typeof(SpriteBatch)])
@@ -81,7 +102,7 @@ internal static class ReplaySpeedPatches
         harmony.Patch(eventDrawAfterMap,
             prefix: new HarmonyMethod(typeof(ReplaySpeedPatches), nameof(BeforeEventDrawAfterMap)),
             finalizer: new HarmonyMethod(typeof(ReplaySpeedPatches), nameof(AfterEventDrawAfterMap)));
-        string owner = helper.ModRegistry.ModID;
+        string owner = harmony.Id;
         if (Harmony.GetPatchInfo(eventUpdate)?.Prefixes.Any(patch => patch.owner == owner) != true
             || Harmony.GetPatchInfo(eventUpdate)?.Finalizers.Any(patch => patch.owner == owner) != true
             || Harmony.GetPatchInfo(dialogueUpdate)?.Prefixes.Any(patch => patch.owner == owner) != true

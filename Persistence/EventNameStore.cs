@@ -3,8 +3,11 @@ using System.Text.Json;
 
 namespace StardewGallery;
 
-internal sealed class EventNameStore(string directory, Action<string> warn)
+internal sealed class EventNameStore(string directory, Action<string> warn, IStorageFileSystem fileSystem)
 {
+    internal EventNameStore(string directory, Action<string> warn)
+        : this(directory, warn, PhysicalStorageFileSystem.Instance) { }
+
     /// <summary>Earlier versions of the names file kept in <c>archive/</c>; older ones are removed after each save.</summary>
     internal const int MaxBackups = 5;
     private sealed record Document(int Version, Dictionary<string, string> Names);
@@ -44,25 +47,21 @@ internal sealed class EventNameStore(string directory, Action<string> warn)
         string pending = Path.Combine(directory, "event-names-" + Guid.NewGuid().ToString("N") + ".pending");
         try
         {
-            Directory.CreateDirectory(directory);
+            fileSystem.CreateDirectory(directory);
             // Flush to disk before the replace, so a crash can't leave an empty file in place of the names.
-            using (var file = new FileStream(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            fileSystem.WriteNewFlushed(pending, JsonSerializer.SerializeToUtf8Bytes(new Document(1, next)));
+            if (fileSystem.FileExists(FilePath))
             {
-                JsonSerializer.Serialize(file, new Document(1, next));
-                file.Flush(flushToDisk: true);
-            }
-            if (File.Exists(FilePath))
-            {
-                Directory.CreateDirectory(ArchivePath);
-                File.Replace(pending, FilePath, Path.Combine(ArchivePath, $"event-names-{DateTime.UtcNow:yyyyMMddHHmmssfffffff}-{Guid.NewGuid():N}.json"));
+                fileSystem.CreateDirectory(ArchivePath);
+                fileSystem.ReplaceFile(pending, FilePath, Path.Combine(ArchivePath, $"event-names-{DateTime.UtcNow:yyyyMMddHHmmssfffffff}-{Guid.NewGuid():N}.json"));
                 TrimBackups();
             }
-            else File.Move(pending, FilePath);
+            else fileSystem.MoveFile(pending, FilePath);
             names = next; Revision++; return true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            try { if (File.Exists(pending)) File.Delete(pending); } catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
+            try { if (fileSystem.FileExists(pending)) fileSystem.DeleteFile(pending); } catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
             warn("Event names could not be saved: " + error.Message); return false;
         }
     }
@@ -70,30 +69,38 @@ internal sealed class EventNameStore(string directory, Action<string> warn)
     {
         try
         {
-            foreach (FileInfo old in Backups().Skip(MaxBackups)) old.Delete();
+            foreach (string old in Backups().Skip(MaxBackups)) fileSystem.DeleteFile(old);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { warn("Old event name backups could not be removed: " + error.Message); }
     }
     /// <summary>Backups, newest first. Older backups have random names, so order by when they were written.</summary>
-    private IEnumerable<FileInfo> Backups() => Directory.Exists(ArchivePath)
-        ? new DirectoryInfo(ArchivePath).EnumerateFiles("event-names-*.json").OrderByDescending(file => file.LastWriteTimeUtc).ThenByDescending(file => file.Name, StringComparer.Ordinal)
-        : [];
+    private string[] Backups() => fileSystem.EnumerateFiles(ArchivePath, "event-names-*.json")
+        .OrderByDescending(fileSystem.GetLastWriteTimeUtc)
+        .ThenByDescending(Path.GetFileName, StringComparer.Ordinal).ToArray();
     private void Load()
     {
         if (names is not null) return;
         names = new(StringComparer.Ordinal);
-        if (!File.Exists(FilePath)) return;
+        if (!fileSystem.FileExists(FilePath)) return;
         try { names = Read(FilePath); }
         catch (NotSupportedException error) { readOnly = true; warn("Event names are read-only: " + error.Message); }
         catch (Exception error) when (error is JsonException or InvalidDataException)
         {
             // Restore the newest readable backup; the damaged file is archived by the next save, never overwritten unseen.
-            foreach (FileInfo backup in Backups())
+            string[] backups;
+            try { backups = Backups(); }
+            catch (Exception enumeration) when (enumeration is IOException or UnauthorizedAccessException)
+            {
+                readOnly = true;
+                warn("Event name backups could not be read: " + enumeration.Message);
+                return;
+            }
+            foreach (string backup in backups)
             {
                 try
                 {
-                    names = Read(backup.FullName);
-                    warn($"Event names file was damaged ({error.Message}); restored the backup {backup.Name}.");
+                    names = Read(backup);
+                    warn($"Event names file was damaged ({error.Message}); restored the backup {Path.GetFileName(backup)}.");
                     return;
                 }
                 catch (Exception backupError) when (backupError is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or NotSupportedException) { }
@@ -103,9 +110,11 @@ internal sealed class EventNameStore(string directory, Action<string> warn)
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         { readOnly = true; warn("Event names are read-only: " + error.Message); }
     }
-    private static Dictionary<string, string> Read(string path)
+    private Dictionary<string, string> Read(string path)
     {
-        Document doc = JsonSerializer.Deserialize<Document>(File.ReadAllText(path)) ?? throw new InvalidDataException("Empty names document.");
+        if (fileSystem.GetFileLength(path) > 4 * 1024 * 1024)
+            throw new InvalidDataException("Event names document is too large.");
+        Document doc = JsonSerializer.Deserialize<Document>(fileSystem.ReadAllText(path)) ?? throw new InvalidDataException("Empty names document.");
         if (doc.Version != 1) throw new NotSupportedException($"Unsupported names document version {doc.Version}; left untouched.");
         if (doc.Names is null || doc.Names.Any(pair => pair.Key is null || pair.Value is null)) throw new InvalidDataException("Names document has no valid entries.");
         return new(doc.Names, StringComparer.Ordinal);

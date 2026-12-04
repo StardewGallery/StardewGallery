@@ -16,7 +16,7 @@ namespace StardewGallery;
 internal sealed class GalleryPhotoMenu : IClickableMenu
 {
     private const int LogicalWidth = GalleryDrawing.MenuWidth, LogicalHeight = GalleryDrawing.MenuHeight;
-    private const int FooterButtonCount = 5;
+    private const int FooterButtonCount = 6;
     private const int SlotsPerPage = 4;
     private const int OpenFolderComponentId = 104;
 
@@ -51,7 +51,8 @@ internal sealed class GalleryPhotoMenu : IClickableMenu
         2 => new(1206, 584, 290, 52),
         3 => new(896, 650, 290, 52),
         4 => new(1206, 650, 290, 52),
-        _ => new(896, 760, 600, 56)
+        5 => new(1206, 752, 290, 56),
+        _ => new(896, 752, 290, 56)
     };
 
     private EventPhoto? Selected => selected >= 0 && selected < set.Photos.Count ? set.Photos[selected] : null;
@@ -165,7 +166,7 @@ internal sealed class GalleryPhotoMenu : IClickableMenu
             }
         }
 
-        string[] footerKeys = ["photo.back", "photo.set-cover", "photo.default", "photo.remove", "photo.open-folder"];
+        string[] footerKeys = ["photo.back", "photo.set-cover", "photo.default", "photo.remove", "photo.open-folder", "photo.export-card"];
         for (int index = 0; index < FooterButtonCount; index++)
         {
             Rectangle bounds = Footer(index);
@@ -186,6 +187,8 @@ internal sealed class GalleryPhotoMenu : IClickableMenu
         {
             hoverTooltip = !string.IsNullOrWhiteSpace(folderStatusNotice) ? folderStatusNotice : folderLabel;
         }
+        if (Footer(5).Contains(logicalCursor) || focusedId == 105 && showFocus)
+            hoverTooltip = i18n.Get("photo.export-tooltip");
         if (hoverTooltip is not null)
             GalleryDrawing.DrawHoverTextSafe(batch, GalleryDrawing.ParseTextSafe(hoverTooltip, Game1.smallFont, Math.Max(200, Math.Min(560, Game1.uiViewport.Width - 80))), Game1.smallFont);
         drawMouse(batch);
@@ -304,13 +307,13 @@ internal sealed class GalleryPhotoMenu : IClickableMenu
             else if (direction == 0 && Selected is not null) Focus(300 + selected % SlotsPerPage);
             return;
         }
-        if (id is >= 100 and <= 104)
+        if (id is >= 100 and <= 105)
         {
             if (direction == 0)
             {
-                if (id == 100)
+                if (id is 100 or 105)
                 {
-                    int upBtn = FirstEnabled(103, 104, 101, 102);
+                    int upBtn = id == 105 ? FirstEnabled(104, 103, 102, 101) : FirstEnabled(103, 104, 101, 102);
                     if (upBtn > 0) Focus(upBtn);
                     else if (Selected is not null) Focus(300 + selected % SlotsPerPage);
                 }
@@ -334,26 +337,20 @@ internal sealed class GalleryPhotoMenu : IClickableMenu
                 }
                 else if (id is 103 or 104)
                 {
-                    Focus(100);
+                    Focus(id == 104 ? FirstEnabled(105, 100) : 100);
                 }
             }
             else if (direction is 1 or 3)
             {
-                if (direction == 3 && id is 100 or 101 or 103 && context.Textures is not null
-                    && allClickableComponents.Any(c => c.myID == GalleryBookChrome.RibbonTabBaseId + 2))
+                int next = (id, direction) switch
                 {
-                    if (id == 100)
-                    {
-                        Focus(GalleryBookChrome.RibbonTabBaseId + 2);
-                        return;
-                    }
-                }
-                int step = direction == 1 ? 1 : -1;
-                int next = id - 100 + step;
-                while (next is >= 0 and < FooterButtonCount && !Enabled(next))
-                    next += step;
-                if (next is >= 0 and < FooterButtonCount)
-                    Focus(100 + next);
+                    (100, 3) => GalleryBookChrome.RibbonTabBaseId + 2,
+                    (100, 1) => 105, (105, 3) => 100,
+                    (101, 1) => 102, (102, 3) => 101,
+                    (103, 1) => 104, (104, 3) => 103,
+                    _ => -1
+                };
+                if (allClickableComponents.Any(c => c.myID == next)) Focus(next);
             }
             return;
         }
@@ -410,6 +407,7 @@ internal sealed class GalleryPhotoMenu : IClickableMenu
         2 => !set.ReadOnly && set.CoverId is not null,
         3 => !set.ReadOnly && Selected is not null,
         4 => true,
+        5 => Selected is { } photo && photos?.Image(identity, photo.Id, preview: true) is not null,
         _ => false
     };
 
@@ -427,6 +425,7 @@ internal sealed class GalleryPhotoMenu : IClickableMenu
         int action = id - 100;
         if (!Enabled(action)) return;
         if (action == 0) { Return(); return; }
+        if (action == 5) { ExportPolaroid(); return; }
         if (action == 4) { OpenLocalFolder(); return; }
         try
         {
@@ -440,6 +439,37 @@ internal sealed class GalleryPhotoMenu : IClickableMenu
         selected = Math.Clamp(selected, 0, Math.Max(0, set.Photos.Count - 1));
         BuildComponents();
         Focus(Enabled(action) ? id : 100);
+    }
+
+    private void ExportPolaroid()
+    {
+        if (Selected is not { } photo || photos.Image(identity, photo.Id, preview: true) is not { } preview) return;
+        try
+        {
+            PolaroidCardLayout.Caption caption;
+            if (WeddingMemento.IsWeddingIdentity(identity))
+                caption = PolaroidCardLayout.BuildCaption(identity, HeaderTitle(), null, i18n.Get("wedding.album-card"),
+                    set.WeddingDate == null ? null : HeaderSubtitle(), false, null);
+            else
+            {
+                var story = context.Catalog.Find(identity);
+                string? owner = story?.Ownership.Owners is { Count: 1 } owners ? context.Characters.Get(owners[0].Name) : null;
+                bool unlocked = story != null && context.IsStoryUnlocked(story);
+                caption = PolaroidCardLayout.BuildCaption(identity, story == null ? i18n.Get("photo.title") : context.CardTitle(story),
+                    owner, story == null ? "" : context.Locations.Get(story.LocationName),
+                    context.ChronicleDate(identity.EventId) is { } date ? context.FormatChronicleDate("chronicle.card-date", date) : null,
+                    unlocked, unlocked ? context.StoryQuote(story!) : null);
+            }
+            string path = PolaroidCardExporter.Export(photos.RootDirectory, photos.SourceImagePath(identity, photo.Id), preview, caption, photo.Id, photos.PolaroidFrame());
+            folderStatusNotice = i18n.Get("photo.export-succeeded", new { path });
+            Game1.addHUDMessage(new HUDMessage(folderStatusNotice));
+            Game1.playSound("cameraNoise");
+        }
+        catch (Exception error)
+        {
+            photos.ReportExportFailure(error);
+            folderStatusNotice = i18n.Get("photo.export-failed");
+        }
     }
 
     private void OpenLocalFolder()

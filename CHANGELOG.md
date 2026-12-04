@@ -1,5 +1,21 @@
 # Changelog / 更新日志
 
+## 2.13.0 - 2026-12-04 - Native Keepsake Journal & Dual Scenic Horizons / 原生手账深化与双套四季景窗
+
+手账八音盒支持试听并查找同曲目剧情。时光编年史记录自然触发的剧情日期。当初选择墨水印章显示已探索的分支，好感提示可在 GMCM 中开关。纪念照片可导出为 1200×896 拍立得手账卡片，配红皮包角与火漆章，保存在 `event-photos/exports/`。
+
+相册新增四季 A/B 双套共 24 幅 96×68 景窗。GMCM 的景窗轮换支持角色亲和、每日随机、自然、节庆和自定义模式。点击右上角预览，右键锁定。手柄用扳机预览、Y 锁定。图钉跨存档保存在 `user-data/scenic-pins.json`。支持本地 PNG 和 CP 清单，12 种语言各 685 键。
+
+Preview music in the journal music box and find other stories with the same track. The chronicle records dates for naturally triggered stories. Ink stamps mark explored choices, with optional friendship hints in GMCM. Export keepsake photos as 1200×896 Polaroid journal cards with leather corners and a wax seal to `event-photos/exports/`.
+
+The album includes 24 native 96×68 backdrops across two seasonal suites. Choose affinity, daily random, nature, festival or custom scenery in GMCM. Click the upper-right corner to preview and right-click to pin, or use the controller triggers and Y. Pins are shared across saves in `user-data/scenic-pins.json`. Both local PNGs and CP manifests are supported. All 12 locales include 685 keys. [Release notes / 版本说明](docs/RELEASE_2.13.0_NOTES.md)
+
+## 2.12.1 - 2026-12-03 - Stability & Performance Hotfix / 稳定性与性能热修
+
+- 修复同地图回放取消后的黑屏，隔离 Harmony 回放保护、倍速与截图补丁。回放结束时原位恢复背包物品、工具附件及增益剩余时间。从收集品页进入画廊后可返回原页签和焦点。 / Fixed the black screen after cancelling a same-map replay and isolated the Harmony patch groups. Replay restores inventory items, tool attachments and remaining buff durations in place. Returning from the gallery restores the Collections tab and its focus.
+- 剧照在后台串行编码并落盘，仅清理对应事件的纹理。缩略图缺失时读取原图，抓拍取消时恢复跳过按钮，并加固照片目录和自定义名称备份的读取。 / Photos are encoded and saved in the background. Only the affected event’s textures are evicted. Missing thumbnails use the original photo, cancelled captures restore the skip button, and photo directory and name backup reads handle storage failures.
+- 大型整合包建表时复用脚本分词，玩家状态未变时跳过重复角色扫描。统一 GSQ 诊断优先级与 ANY 嵌套边界，12 种语言同步至 644 键。 / Catalog builds reuse parsed scripts, and unchanged player state skips repeated character scans. GSQ diagnostics use consistent priorities and an ANY nesting limit. All 12 locales contain 644 keys.
+
 ## 2.12.0 - 2026-11-25 - Scenic Horizon, Portrait Compare & Volume Provenance / 原生像素景窗、剧场立绘对比与分卷归并
 
 - **12 态 `96×68` 原生像素景窗与 `4x` 真实比例动画 / 12-State `96×68` Native Pixel Scenic Windows & Unscaled `4x` Sprites**：角色相册左页重制为「春夏秋冬 × 白昼/黄昏/星夜」12 幅 `96×68` 原生像素地平线底图并移除天气切换按钮，脱离外层小数缩放按游戏 `4x` 整像素对齐绘制底图、角色与粒子；直接复用原版 `AnimatedSprite` 散步/专属休闲动作及 `WeatherDebris` / `4x` `rainTexture` 雨雪绿雨萤火虫，彻底消除角色挤压变形。 / Rebuilt the album scenic window with 12 native `96×68` seasonal/day-night horizon backdrops (removing the weather toggle), rendered at unscaled integer `4x` pixel zoom detached from fractional book scaling with vanilla `AnimatedSprite` stroll/hobby animations and `WeatherDebris` / `4x` `rainTexture` effects.

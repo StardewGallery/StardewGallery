@@ -440,6 +440,26 @@ internal static class Stage3RuntimeChecks
         Type("GalleryPhotoMenu").GetMethod("Focus", Flags)!.Invoke(photoMenu, [103]);
         photoMenu.applyMovementKey(1); // Right from 103 (Remove) -> 104 (Open Folder)
         Check(photoMenu.currentlySnappedComponent?.myID == 104, "Controller/keyboard Right navigates from Remove (103) to Open Folder (104)");
+        photoMenu.applyMovementKey(2);
+        Check(photoMenu.currentlySnappedComponent?.myID == 100, "Down skips export when preview unavailable");
+        object selectedPhoto = Get(photoMenu, "Selected")!;
+        string photoId = (string)Get(selectedPhoto, "Id")!;
+        string imagePath = (string)Type("EventPhotoStore").GetMethod("ImagePath", Flags)!.Invoke(photoStore, [weddingId, photoId, false])!;
+        IDictionary cache = (IDictionary)Get(photosMgr, "previews")!;
+        cache[imagePath] = Activator.CreateInstance(cache.GetType().GetGenericArguments()[1], Flags, null,
+            [MakeStubTexture(32, 32, "preview"), 0L], null)!;
+        Set(Get(photoMenu,"set")!, "ReadOnly", true);
+        Type("GalleryPhotoMenu").GetMethod("BuildComponents", Flags)!.Invoke(photoMenu, null);
+        Type("GalleryPhotoMenu").GetMethod("Focus", Flags)!.Invoke(photoMenu, [104]);
+        photoMenu.applyMovementKey(2);
+        Check(photoMenu.currentlySnappedComponent?.myID == 105, "read-only photo permits export below Open Folder");
+        photoMenu.applyMovementKey(3);
+        Check(photoMenu.currentlySnappedComponent?.myID == 100, "Left from Export reaches Back");
+        photoMenu.applyMovementKey(1);
+        Check(photoMenu.currentlySnappedComponent?.myID == 105, "Right from Back reaches Export");
+        photoMenu.applyMovementKey(0);
+        Check(photoMenu.currentlySnappedComponent?.myID == 104, "Up from Export reaches Open Folder");
+
     }
 
     private static object? ReadCachedPortraitFrame(object appearance, string name, object kind)

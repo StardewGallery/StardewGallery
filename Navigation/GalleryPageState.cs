@@ -17,6 +17,7 @@ internal sealed class GalleryPageState(GalleryPage page)
     internal EventIdentity? Event { get; init; }
     internal string SearchText { get; set; } = "";
     internal int Scroll { get; set; }
+    internal bool ChronicleView { get; set; }
     internal bool SourceExpanded { get; set; }
     internal int ConditionScroll { get; set; }
     internal int SourceScroll { get; set; }

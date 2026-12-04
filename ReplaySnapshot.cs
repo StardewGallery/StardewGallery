@@ -33,7 +33,43 @@ internal sealed class ReplaySnapshot
     private HashSet<string> EventsSeen { get; init; } = [];
     private HashSet<string> EventsSeenThisLocation { get; init; } = [];
     private Dictionary<string, FriendshipState> Friendships { get; init; } = [];
-    private (Item? Item, int Stack)[] Items { get; init; } = [];
+    private sealed class InventoryState(Item item)
+    {
+        internal Item Instance => item;
+        private readonly int stack = item.Stack;
+        private readonly int quality = item.Quality;
+        private readonly int upgrade = (item as Tool)?.UpgradeLevel ?? 0;
+        private readonly KeyValuePair<string, string>[] data = item.modData.Pairs.ToArray();
+        private readonly AttachmentState?[]? attachments = (item as Tool)?.attachments?
+            .Select(value => value is null ? null : new AttachmentState(value, value.Stack, value.Quality, value.uses.Value)).ToArray();
+
+        internal void Restore()
+        {
+            if (item.Stack != stack) item.Stack = stack;
+            if (item.Quality != quality) item.Quality = quality;
+            item.modData.Clear();
+            foreach (var pair in data)
+                item.modData[pair.Key] = pair.Value;
+            if (item is not Tool tool) return;
+            if (tool.UpgradeLevel != upgrade) tool.UpgradeLevel = upgrade;
+            if (attachments is null) return;
+            if (tool.AttachmentSlotsCount != attachments.Length)
+                tool.AttachmentSlotsCount = attachments.Length;
+            for (int i = 0; i < attachments.Length; i++)
+            {
+                AttachmentState? state = attachments[i];
+                tool.attachments[i] = state?.Instance;
+                if (state is null) continue;
+                state.Instance.Stack = state.Stack;
+                state.Instance.Quality = state.Quality;
+                state.Instance.uses.Value = state.Uses;
+            }
+        }
+    }
+
+    private sealed record AttachmentState(StardewValley.Object Instance, int Stack, int Quality, int Uses);
+
+    private InventoryState?[] Items { get; init; } = [];
     private HashSet<string> MailReceived { get; init; } = [];
     private HashSet<string> MailForTomorrow { get; init; } = [];
     private string[] Mailbox { get; init; } = [];
@@ -67,7 +103,7 @@ internal sealed class ReplaySnapshot
     private HashSet<string> SongsHeard { get; init; } = [];
     private HashSet<string> LocationsVisited { get; init; } = [];
     private Dictionary<string, uint> Stats { get; init; } = [];
-    private Dictionary<string, Buff> Buffs { get; init; } = [];
+    private Dictionary<string, (Buff Instance, int MillisecondsDuration)> Buffs { get; init; } = [];
     private (Furniture Furniture, bool IsOn)[] Fireplaces { get; init; } = [];
 
     /// <param name="scene">The replay location; native event setup can light its real fireplace.</param>
@@ -97,7 +133,7 @@ internal sealed class ReplaySnapshot
         EventsSeen = Game1.player.eventsSeen.ToHashSet(StringComparer.Ordinal),
         EventsSeenThisLocation = Game1.eventsSeenSinceLastLocationChange.ToHashSet(StringComparer.Ordinal),
         Friendships = Game1.player.friendshipData.Keys.ToDictionary(name => name, name => FriendshipState.Capture(Game1.player.friendshipData[name]), StringComparer.Ordinal),
-        Items = Game1.player.Items.Select(item => ((Item?)item, item?.Stack ?? 0)).ToArray(),
+        Items = Game1.player.Items.Select(item => item is null ? null : new InventoryState(item)).ToArray(),
         MailReceived = Game1.player.mailReceived.ToHashSet(StringComparer.Ordinal),
         MailForTomorrow = Game1.player.mailForTomorrow.ToHashSet(StringComparer.Ordinal),
         Mailbox = Game1.player.mailbox.ToArray(),
@@ -133,7 +169,7 @@ internal sealed class ReplaySnapshot
         SongsHeard = Game1.player.songsHeard.ToHashSet(StringComparer.Ordinal),
         LocationsVisited = Game1.player.locationsVisited.ToHashSet(StringComparer.Ordinal),
         Stats = Game1.player.stats.Values.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase),
-        Buffs = Game1.player.buffs.AppliedBuffs.ToDictionary(pair => pair.Key, pair => pair.Value),
+        Buffs = Game1.player.buffs.AppliedBuffs.ToDictionary(pair => pair.Key, pair => (pair.Value, pair.Value.millisecondsDuration)),
         Fireplaces = scene is DecoratableLocation decoratable
             ? decoratable.furniture.Where(item => item.furniture_type.Value == Furniture.fireplace).Select(item => (item, item.IsOn)).ToArray()
             : []
@@ -187,11 +223,11 @@ internal sealed class ReplaySnapshot
         // and slingshot ammo, so cloning would lose real inventory on every replay.
         for (int i = 0; i < Game1.player.Items.Count; i++)
         {
-            (Item? item, int stack) = i < Items.Length ? Items[i] : (null, 0);
+            InventoryState? state = i < Items.Length ? Items[i] : null;
+            Item? item = state?.Instance;
             if (!ReferenceEquals(Game1.player.Items[i], item))
                 Game1.player.Items[i] = item;
-            if (item is not null && item.Stack != stack)
-                item.Stack = stack;
+            state?.Restore();
         }
 
         Replace(Game1.player.triggerActionsRun, TriggerActionsRun);
@@ -201,11 +237,14 @@ internal sealed class ReplaySnapshot
         foreach ((string key, uint value) in Stats)
             Game1.player.stats.Values[key] = value;
         foreach (string id in Game1.player.buffs.AppliedBuffs.Keys.ToArray())
-            if (!Buffs.TryGetValue(id, out Buff? original) || !ReferenceEquals(original, Game1.player.buffs.AppliedBuffs[id]))
+            if (!Buffs.TryGetValue(id, out var original) || !ReferenceEquals(original.Instance, Game1.player.buffs.AppliedBuffs[id]))
                 Game1.player.buffs.Remove(id);
-        foreach ((string id, Buff buff) in Buffs)
+        foreach (var (id, state) in Buffs)
+        {
+            state.Instance.millisecondsDuration = state.MillisecondsDuration;
             if (!Game1.player.buffs.AppliedBuffs.ContainsKey(id))
-                Game1.player.buffs.Apply(buff);
+                Game1.player.buffs.Apply(state.Instance);
+        }
         foreach ((Furniture fireplace, bool isOn) in Fireplaces)
         {
             if (fireplace.IsOn == isOn)

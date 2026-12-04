@@ -12,12 +12,15 @@ namespace StardewGallery;
 
 internal sealed class ModEntry : Mod
 {
+    private readonly PerScreen<ExploredBranchStore?> branches = new(() => null);
+    private PerScreen<StoryChronicleObserver> chronicles = null!;
+    private readonly GalleryJukeboxController jukebox = new();
     private const int CollectionsGalleryComponentId = 7099;
     private const string SaveDataKey = "gallery-state";
     private GalleryCatalogCache catalog = null!;
     // Split-screen players each have their own gallery pages, photos and unlock choice.
     private readonly PerScreen<bool> unlockAll = new();
-    private readonly PerScreen<bool> pendingOpen = new();
+    private readonly PerScreen<Action?> pendingOpen = new(() => null);
     private readonly PerScreen<GalleryTypingKeys> typingKeys = new(() => new GalleryTypingKeys());
     private readonly PerScreen<TheaterHudState> theaterHud = new(() => new TheaterHudState());
     private readonly PerScreen<SocialClueCache> socialClueCache = new(() => new SocialClueCache());
@@ -46,7 +49,13 @@ internal sealed class ModEntry : Mod
             Monitor.Log(helper.Translation.Get("log.config-invalid", new { error = error.Message }), LogLevel.Error);
         }
         Config.PortraitCompareKeys ??= new(SButton.V);
-        scenicRenderer = new ScenicBackdropRenderer(helper.ModContent, Monitor);
+        scenicRenderer = new ScenicBackdropRenderer(helper.ModContent, Monitor, helper.GameContent,
+            Path.Combine(helper.DirectoryPath, "user-data", "custom-backdrops"), () => Config.ScenicRotationMode);
+        helper.Events.Content.AssetRequested += (_, e) =>
+        {
+            if (e.NameWithoutLocale.IsEquivalentTo(CustomBackdropCatalog.Manifest))
+                e.LoadFrom(() => new Dictionary<string, CustomBackdropManifestEntry>(StringComparer.OrdinalIgnoreCase), AssetLoadPriority.Exclusive);
+        };
 
         eventDefinitions = new EventDefinitionSources(helper, Monitor);
         helper.ConsoleCommands.Add("gallery_event_source", "Inspect event definition sources: gallery_event_source <location> <event-id> | status | rescan",
@@ -78,7 +87,8 @@ internal sealed class ModEntry : Mod
         {
             Monitor.Log($"Replay photos at 100% zoom are unavailable: {error}", LogLevel.Warn);
         }
-        replay = new ReplayCoordinator(Monitor, helper, () => Config.AutoAdvanceDialogue, () => Config.DebugDiagnostics);
+        replay = new ReplayCoordinator(Monitor, helper, () => Config.AutoAdvanceDialogue, () => Config.DebugDiagnostics)
+            { ExploredBranches = () => branches.Value };
         try
         {
             ReplaySaveGuard.Apply(helper, Monitor, replay);
@@ -87,7 +97,10 @@ internal sealed class ModEntry : Mod
         }
         catch (Exception error)
         {
-            Monitor.Log($"回放存档保护无法启用，本次运行已禁用回放：{error}", LogLevel.Error);
+            replayProtectionReady = false;
+            ReplaySpeedPatches.Unpatch(ModManifest.UniqueID);
+            ReplaySaveGuard.Unpatch(ModManifest.UniqueID);
+            Monitor.Log(helper.Translation.Get("log.replay-guard-failed", new { error = error.Message }), LogLevel.Error);
         }
         // Pre-scaled copies of the tab art (tools/Optimize-Assets.ps1): 2x the Collections button, and a portrait placeholder.
         tabIcon = helper.ModContent.Load<Texture2D>("assets/GalleryTabIcon-104x80.png");
@@ -97,7 +110,10 @@ internal sealed class ModEntry : Mod
         appearance = new CharacterAppearance(helper.GameContent, helper.ModRegistry, Monitor, helper.ModContent.Load<Texture2D>("assets/GalleryTabIcon-640x490.png"));
         // Custom names and favorites are shared by every save and screen on this computer, so all pages use one store.
         string userDataPath = Path.Combine(helper.DirectoryPath, "user-data");
+        chronicles = new(() => new StoryChronicleObserver(Path.Combine(userDataPath, "chronicles"),
+            warning => Monitor.Log(warning, LogLevel.Warn), PhysicalStorageFileSystem.Instance));
         var names = new EventNameStore(userDataPath, warning => Monitor.Log(warning, LogLevel.Warn));
+        var scenicPins = new ScenicPinStore(userDataPath, warning => Monitor.Log(warning, LogLevel.Warn));
         var favorites = new FavoriteEventStore(userDataPath, warning => Monitor.Log(warning, LogLevel.Warn));
         autoMemento = new(() => new AutoMementoTracker(Monitor, catalog, replay, replayService, () => Config.AutoCaptureMemories));
         Func<ResolvedEvent, EventSourceDisplay> sourceDetails = new EventSourceDetails(eventDefinitions, helper.Translation).Read;
@@ -105,21 +121,23 @@ internal sealed class ModEntry : Mod
             appearance, sourceDetails, names, favorites)
         {
             ShowControllerEvents = () => Config.ShowControllerEvents,
+            ExploredBranches = () => branches.Value,
+            ChronicleFor = () => chronicles.Value.Store,
+            Jukebox = jukebox,
+            ScenicPins = scenicPins,
             ScenicRenderer = scenicRenderer
         });
-        helper.Events.GameLoop.SaveLoaded += (_, _) => { appearance.Invalidate(); scenicRenderer.Invalidate(); };
+        helper.Events.GameLoop.SaveLoaded += OnSaveLoaded;
         helper.Events.GameLoop.DayStarted += (_, _) =>
         {
             appearance.Invalidate();
             socialClueCache.Value.Invalidate();
             ShowMorningEncounterHintIfAny();
         };
-        helper.Events.GameLoop.SaveLoaded += (_, _) => { catalog.Invalidate(); socialClueCache.Value.Invalidate(); replayService.ResetWarnings(); application.Value.Reset(); };
-        helper.Events.GameLoop.SaveLoaded += (_, _) => photos.Value.Load(new SaveProfileKey(Game1.uniqueIDForThisGame, Game1.player.UniqueMultiplayerID));
         helper.Events.GameLoop.GameLaunched += (_, _) => RegisterGmcm();
-        helper.Events.GameLoop.SaveLoaded += (_, _) => unlockAll.Value = ReadUnlock();
         helper.Events.GameLoop.ReturnedToTitle += (_, _) =>
         {
+            jukebox.StopAndRestore();
             replay.OnReturnedToTitle();
             catalog.Invalidate();
             replayService.ResetWarnings();
@@ -132,11 +150,14 @@ internal sealed class ModEntry : Mod
             theaterHud.ResetAllScreens();
             socialClueCache.ResetAllScreens();
             autoMemento.ResetAllScreens();
+            chronicles.ResetAllScreens();
+            branches.ResetAllScreens();
             appearance.Invalidate();
             scenicRenderer.Invalidate();
         };
         helper.Events.Content.LocaleChanged += (_, _) =>
         {
+            jukebox.StopAndRestore();
             catalog.Invalidate();
             appearance.Invalidate();
             scenicRenderer.Invalidate();
@@ -150,10 +171,13 @@ internal sealed class ModEntry : Mod
         };
         helper.Events.Content.AssetsInvalidated += (_, e) =>
         {
+            if (e.NamesWithoutLocale.Any(scenicRenderer.UsesAsset)) scenicRenderer.Invalidate();
             if (e.NamesWithoutLocale.Any(appearance.UsesAsset)) appearance.Invalidate();
             // Prerequisite records come from Data/TriggerActions.
             if (e.NamesWithoutLocale.Any(name => name.IsEquivalentTo("Data/Characters") || name.IsEquivalentTo("Data/TriggerActions")
-                || name.Name.StartsWith("Data/Events/", StringComparison.OrdinalIgnoreCase)))
+                || name.Name.StartsWith("Data/Events/", StringComparison.OrdinalIgnoreCase)
+                || name.Name.StartsWith("Characters/", StringComparison.OrdinalIgnoreCase)
+                || name.Name.StartsWith("Portraits/", StringComparison.OrdinalIgnoreCase)))
                 catalog.Invalidate();
             if (e.NamesWithoutLocale.Any(name =>
                 name.IsEquivalentTo("Data/mail")
@@ -191,6 +215,8 @@ internal sealed class ModEntry : Mod
         };
         helper.Events.Display.MenuChanged += (_, e) =>
         {
+            if (e.OldMenu is GalleryEventDetailMenu && !ReferenceEquals(e.OldMenu, e.NewMenu))
+                jukebox.StopForScreen();
             if (e.OldMenu is GalleryPhotoMenu)
                 photos.Value.ReleasePreviews();
             if (!GalleryApplication.OwnsMenu(e.NewMenu))
@@ -201,7 +227,9 @@ internal sealed class ModEntry : Mod
         Func<SButton, bool> buttonDown = helper.Input.IsDown;
         helper.Events.GameLoop.UpdateTicked += (_, _) =>
         {
+            jukebox.UpdateTick(!replay.IsActive && Game1.activeClickableMenu is GalleryEventDetailMenu detail ? detail.Identity : null);
             SteamTextInput.Update(buttonDown);
+            if (Context.IsWorldReady && Game1.player is { } player) chronicles.Value.Update(player, replay.IsActive);
             replay.Update();
             if (replay.IsActive && Game1.CurrentEvent is not null)
             {
@@ -241,13 +269,28 @@ internal sealed class ModEntry : Mod
                 theaterHud.Value.Tick(Game1.getMouseX(true), Game1.getMouseY(true));
             else if (!replay.IsActive)
                 theaterHud.Value.Reset();
-            if (!pendingOpen.Value)
+            if (pendingOpen.Value is not { } restoreCollections)
                 return;
-            pendingOpen.Value = false;
-            application.Value.Open();
+            pendingOpen.Value = null;
+            application.Value.OpenWithReturn(restoreCollections);
         };
 
         Monitor.Log(helper.Translation.Get("log.loaded", new { version = ModManifest.Version }), LogLevel.Info);
+    }
+
+    private void OnSaveLoaded(object? sender, SaveLoadedEventArgs e)
+    {
+        branches.Value = new(Path.Combine(Helper.DirectoryPath, "user-data", "explored-branches"),
+            new(Game1.uniqueIDForThisGame, Game1.player.UniqueMultiplayerID), warning => Monitor.Log(warning, LogLevel.Warn));
+        chronicles.Value.OnSaveLoaded(Game1.player);
+        appearance.Invalidate();
+        scenicRenderer.Invalidate();
+        catalog.Invalidate();
+        socialClueCache.Value.Invalidate();
+        replayService.ResetWarnings();
+        application.Value.Reset();
+        photos.Value.Load(new SaveProfileKey(Game1.uniqueIDForThisGame, Game1.player.UniqueMultiplayerID));
+        unlockAll.Value = ReadUnlock();
     }
 
     private void OnButtonPressed(object? sender, ButtonPressedEventArgs e)
@@ -255,6 +298,23 @@ internal sealed class ModEntry : Mod
         // The game's on-screen keyboard owns all input while it is open.
         if (Game1.textEntry is not null)
             return;
+        if (Game1.activeClickableMenu is GalleryCharacterMenu album
+            && e.Button is SButton.ControllerY or SButton.LeftTrigger or SButton.RightTrigger)
+        {
+            Helper.Input.Suppress(e.Button);
+            if (e.Button == SButton.ControllerY)
+                album.ToggleScenicPin();
+            else
+                album.CycleScenic(e.Button == SButton.LeftTrigger ? -1 : 1);
+            return;
+        }
+        if (Game1.activeClickableMenu is GalleryMomentsMenu moments
+            && (e.Button == SButton.ControllerY || e.Button == SButton.ControllerA && moments.ToggleFocused))
+        {
+            Helper.Input.Suppress(e.Button);
+            moments.ToggleView();
+            return;
+        }
         if (replay.ShouldHideSceneUi)
         {
             if (replayService.ActiveIdentity is { } pausedIdentity && replay.PlayingEvent is Event pausedPlaying
@@ -380,13 +440,22 @@ internal sealed class ModEntry : Mod
                 return;
             }
         }
-        if (e.Button is SButton.MouseLeft or SButton.ControllerA && IsCollectionsPageOpen())
+        if (e.Button is SButton.MouseLeft or SButton.ControllerA && Game1.activeClickableMenu is GameMenu gameMenu
+            && gameMenu.GetCurrentPage() is CollectionsPage { letterviewerSubMenu: null } page)
         {
             Vector2 cursor = new(Game1.getMouseX(true), Game1.getMouseY(true));
             if (GetCollectionsButton().Contains(cursor))
             {
                 Helper.Input.Suppress(e.Button);
-                pendingOpen.Value = true;
+                pendingOpen.Value = () =>
+                {
+                    gameMenu.currentTab = GameMenu.collectionsTab;
+                    Game1.activeClickableMenu = gameMenu;
+                    EnsureCollectionsControllerEntry();
+                    page.currentlySnappedComponent = page.getComponentWithID(CollectionsGalleryComponentId);
+                    if (Game1.options.snappyMenus && Game1.options.gamepadControls && page.currentlySnappedComponent is not null)
+                        page.snapCursorToCurrentSnappedComponent();
+                };
                 return;
             }
         }
@@ -413,8 +482,43 @@ internal sealed class ModEntry : Mod
         application.Value.Open();
     }
 
+    private void DrawChoiceHints(SpriteBatch batch, DialogueBox dialogue)
+    {
+        if (dialogue.responses is null || dialogue.responseCC is null) return;
+        bool drawn = false;
+        for (int i = 0; i < dialogue.responses.Length && i < dialogue.responseCC.Count; i++)
+        {
+            var response = dialogue.responses[i];
+            if (response is null || dialogue.responseCC[i] is not { } component) continue;
+            var npc = response as NPCDialogueResponse;
+            string? id = npc?.id ?? response.responseKey;
+            Rectangle row = component.bounds;
+            Point anchor = new(row.Right - 16, row.Center.Y - 13);
+            if (!string.IsNullOrWhiteSpace(id) && id != "-1" && replay.OriginalDialogueAnswers.Contains(id))
+            {
+                var stamp = GalleryUiSkin.DrawPill(batch, anchor, 26, Helper.Translation.Get("replay.choice-original"),
+                    UiPill.Wood, alignRight: true);
+                anchor.X = stamp.Left - 8;
+                drawn = true;
+            }
+            if (Config.ShowChoiceFriendshipHints && (npc?.friendshipChange ?? replay.TryGetStaticChoiceFriendship(id)) is int points && points != 0)
+            {
+                string key = points > 0 ? "replay.choice-friendship-gain" : "replay.choice-friendship-loss";
+                GalleryUiSkin.DrawPill(batch, anchor, 26, Helper.Translation.Get(key, new { points }),
+                    points > 0 ? UiPill.Amber : UiPill.Wood, alignRight: true);
+                drawn = true;
+            }
+        }
+        if (drawn) dialogue.drawMouse(batch);
+    }
+
     private void OnRenderedActiveMenu(object? sender, RenderedActiveMenuEventArgs e)
     {
+        if (replay.PlayingEvent is not null && !replay.ShouldHideSceneUi && !photos.Value.Pending
+            && Game1.activeClickableMenu is DialogueBox dialogue && ReplaySpeedPatches.IsChoice(dialogue)
+            && !dialogue.transitioning && dialogue.safetyTimer <= 0
+            && dialogue.characterIndexInDialogue >= (dialogue.getCurrentString()?.Length ?? 0) - 1)
+            DrawChoiceHints(e.SpriteBatch, dialogue);
         if (IsCollectionsPageOpen())
         {
             EnsureCollectionsControllerEntry();
@@ -838,6 +942,13 @@ internal sealed class ModEntry : Mod
         }
 
         gmcm.Register(ModManifest, () => Config = new ModConfig(), () => Helper.WriteConfig(Config));
+        gmcm.AddTextOption(ModManifest, () => Config.ScenicRotationMode, value => Config.ScenicRotationMode = value,
+            () => Helper.Translation.Get("config.scenic-mode.name"), () => Helper.Translation.Get("config.scenic-mode.tooltip"),
+            ScenicWindowRules.Modes, value => Helper.Translation.Get("config.scenic-mode." + (value switch
+            {
+                "SmartAffinity" => "smart-affinity", "NatureOnly" => "nature-only", "FestivalOnly" => "festival-only",
+                "CustomOnly" => "custom-only", _ => "random"
+            })));
         gmcm.AddBoolOption(ModManifest, () => Config.AutoCaptureMemories, value => Config.AutoCaptureMemories = value,
             () => Helper.Translation.Get("config.auto-photo.name"), () => Helper.Translation.Get("config.auto-photo.tooltip"));
         gmcm.AddBoolOption(ModManifest, () => Config.ShowMorningEncounterHint, value => Config.ShowMorningEncounterHint = value,
@@ -860,6 +971,8 @@ internal sealed class ModEntry : Mod
             () => Helper.Translation.Get("config.pause-key.name"), () => Helper.Translation.Get("config.pause-key.tooltip"));
         gmcm.AddKeybindList(ModManifest, () => Config.PortraitCompareKeys, value => Config.PortraitCompareKeys = value,
             () => Helper.Translation.Get("config.portrait-key.name"), () => Helper.Translation.Get("config.portrait-key.tooltip"));
+        gmcm.AddBoolOption(ModManifest, () => Config.ShowChoiceFriendshipHints, value => Config.ShowChoiceFriendshipHints = value,
+            () => Helper.Translation.Get("config.choice-hints.name"), () => Helper.Translation.Get("config.choice-hints.tooltip"));
         gmcm.AddBoolOption(ModManifest, () => Config.ShowRollbackWarning, value => Config.ShowRollbackWarning = value,
             () => Helper.Translation.Get("config.warning.name"), () => Helper.Translation.Get("config.warning.tooltip"));
         gmcm.AddBoolOption(ModManifest, () => Config.DebugDiagnostics, value => { Config.DebugDiagnostics = value; catalog.Invalidate(); },

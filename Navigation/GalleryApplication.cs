@@ -11,6 +11,10 @@ internal sealed class GalleryApplication(IModHelper helper, IMonitor monitor, Ga
     Func<ResolvedEvent, EventSourceDisplay> sourceDetails, EventNameStore names, FavoriteEventStore? favorites = null) : IGalleryNavigation
 {
     internal Func<bool>? ShowControllerEvents { get; init; }
+    internal Func<ExploredBranchStore?>? ExploredBranches { get; init; }
+    internal Func<StoryChronicleStore?>? ChronicleFor { get; init; }
+    internal GalleryJukeboxController? Jukebox { get; init; }
+    internal ScenicPinStore? ScenicPins { get; init; }
     internal ScenicBackdropRenderer? ScenicRenderer { get; init; }
     private readonly GalleryPageHistory history = new();
     private GalleryViewContext? view;
@@ -21,11 +25,13 @@ internal sealed class GalleryApplication(IModHelper helper, IMonitor monitor, Ga
 
     internal static bool OwnsMenu(IClickableMenu? menu) => menu is GalleryMenu or GalleryCharacterMenu or GalleryQueryMenu or GalleryMomentsMenu or GalleryEventDetailMenu or GalleryPrerequisiteMenu or GalleryPhotoMenu or GalleryToolMenu;
 
-    internal void Open()
+    internal void Open() => OpenWithReturn(null);
+
+    internal void OpenWithReturn(Action? restoreExternalMenu)
     {
         try
         {
-            externalReturn = null;
+            externalReturn = restoreExternalMenu;
             PrepareSession();
             history.Reset();
             ShowCurrent();
@@ -69,7 +75,7 @@ internal sealed class GalleryApplication(IModHelper helper, IMonitor monitor, Ga
         view = new(snapshot, helper.Translation, textures, photos, this, isUnlocked, replay.Access)
             { Names = names, Favorites = favorites, Appearance = appearance, EventSource = sourceDetails, Pinyin = LoadPinyin(),
               ShowControllerEvents = ShowControllerEvents?.Invoke() == true,
-              ScenicRenderer = ScenicRenderer };
+              Branches = ExploredBranches?.Invoke(), Chronicle = ChronicleFor?.Invoke(), Jukebox = Jukebox, ScenicPins = ScenicPins, ScenicRenderer = ScenicRenderer };
     }
     private Texture2D Load(string path) => helper.ModContent.Load<Texture2D>(path);
 
@@ -101,6 +107,7 @@ internal sealed class GalleryApplication(IModHelper helper, IMonitor monitor, Ga
                 photos.Adopt(current, former);
                 names.Adopt(current, former);
                 favorites?.Adopt(current, former);
+                ExploredBranches?.Invoke()?.Adopt(current, former);
             }
             catch (Exception error)
             {
@@ -108,7 +115,7 @@ internal sealed class GalleryApplication(IModHelper helper, IMonitor monitor, Ga
             }
         }
     }
-    internal void Reset() { externalReturn = null; view = null; history.Reset(); }
+    internal void Reset() { Jukebox?.StopForScreen(); externalReturn = null; view = null; history.Reset(); }
 
     internal void OnLocaleChanged(bool isCurrentScreenGalleryOpen)
     {
@@ -143,7 +150,8 @@ internal sealed class GalleryApplication(IModHelper helper, IMonitor monitor, Ga
             || !character.IsMet && !isUnlocked()) return;
         Navigate(new(GalleryPage.Album) { CharacterName = name, OriginTab = GalleryBookTab.Villagers });
     }
-    public void OpenQuery(string query = "") => Navigate(new(GalleryPage.Query) { SearchText = query, OriginTab = GalleryBookTab.StoryIndex });
+    public void OpenQuery(string query = "") => OpenQueryFiltered(new(), query);
+    public void OpenQueryFiltered(QueryFilter filter, string query = "") => Navigate(new(GalleryPage.Query) { Filter = filter, SearchText = query, OriginTab = GalleryBookTab.StoryIndex });
     public void OpenPrerequisite(string id)
     {
         if (view?.Catalog.FindPrerequisite(id) is null) return;
@@ -201,7 +209,11 @@ internal sealed class GalleryApplication(IModHelper helper, IMonitor monitor, Ga
             Close();
     }
     public void Close() { externalReturn = null; ReleaseInput(); Game1.activeClickableMenu = null; }
-    private static void ReleaseInput() => (Game1.activeClickableMenu as IGallerySearchMenu)?.DeselectSearch();
+    private void ReleaseInput()
+    {
+        Jukebox?.StopForScreen();
+        (Game1.activeClickableMenu as IGallerySearchMenu)?.DeselectSearch();
+    }
     private void Navigate(GalleryPageState page)
     {
         if (view is null) return;

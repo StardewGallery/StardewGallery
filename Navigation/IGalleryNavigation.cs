@@ -6,6 +6,7 @@ internal interface IGalleryNavigation
     void OpenMoments();
     void OpenCharacter(string name);
     void OpenQuery(string query = "");
+    void OpenQueryFiltered(QueryFilter filter, string query = "");
     void OpenEvent(EventIdentity identity);
     void OpenPhotos(EventIdentity identity);
     void OpenPrerequisite(string id);

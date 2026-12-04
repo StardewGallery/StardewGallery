@@ -8,6 +8,13 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Screenshots/PhotoImageLayout.cs" Link="Screenshots/PhotoImageLayout.cs" />
+    <Compile Include="../Screenshots/PolaroidCardLayout.cs" Link="Screenshots/PolaroidCardLayout.cs" />
+    <Compile Include="JukeboxChecks.cs" />
+    <Compile Include="../Audio/GalleryJukeboxRules.cs" Link="Audio/GalleryJukeboxRules.cs" />
+    <Compile Include="../Persistence/StoryChronicleStore.cs" Link="Persistence/StoryChronicleStore.cs" />
+    <Compile Include="../Persistence/ExploredBranchStore.cs" Link="Persistence/ExploredBranchStore.cs" />
+    <Compile Include="../Replay/DialogueChoiceInspector.cs" Link="Replay/DialogueChoiceInspector.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="ConditionStage1Checks.cs" />
     <Compile Include="ConditionReadabilityChecks.cs" />
@@ -19,6 +26,7 @@
     <Compile Include="..\Replay\PortraitComparisonLogic.cs" Link="Replay\PortraitComparisonLogic.cs" />
     <Compile Include="..\GalleryPagination.cs" Link="GalleryPagination.cs" />
     <Compile Include="..\ScenicWindowStyle.cs" Link="ScenicWindowStyle.cs" />
+    <Compile Include="..\Scenic\CustomBackdropCatalog.cs" Link="Scenic\CustomBackdropCatalog.cs" />
     <Compile Include="..\Scenic\ScenicWindowRules.cs" Link="Scenic\ScenicWindowRules.cs" />
     <Compile Include="..\GalleryCardTitleFormatter.cs" Link="GalleryCardTitleFormatter.cs" />
     <Compile Include="..\Catalog\ParallelBranchAnalyzer.cs" Link="Catalog\ParallelBranchAnalyzer.cs" />

@@ -102,7 +102,7 @@ internal static class GallerySpreadChecks
             GallerySpreadLayout.IndexIndicatorBounds,
             GallerySpreadLayout.IndexNextBounds
         ];
-        for (int i = 0; i < 5; i++)
+        for (int i = 0; i < GallerySpreadLayout.IndexDropdownCount; i++)
             indexRegions.Add(GallerySpreadLayout.IndexFilterBounds(i));
         for (int slot = 0; slot < GallerySpreadLayout.IndexRowsPerPage; slot++)
         {
@@ -119,6 +119,7 @@ internal static class GallerySpreadChecks
         // Symmetric Treasured Moments spread: 2x2 left + 2x2 right Polaroid keepsakes + centered right-page pager.
         List<(int X, int Y, int Width, int Height)> momentRegions =
         [
+            GallerySpreadLayout.MomentsHeaderNoteBounds, GallerySpreadLayout.MomentsViewToggleBounds,
             GallerySpreadLayout.SpreadTitleBounds,
             GallerySpreadLayout.IndexPrevBounds,
             GallerySpreadLayout.IndexIndicatorBounds,
@@ -219,9 +220,10 @@ internal static class GallerySpreadChecks
             ThrowsOutOfRange(() => GallerySpreadLayout.HomePortraitBounds(invalidHome), "slot");
             ThrowsOutOfRange(() => GallerySpreadLayout.HomeCardBounds(invalidHome), "slot");
         }
+        foreach (int invalidFilter in new[] { int.MinValue, -1, GallerySpreadLayout.IndexDropdownCount, int.MaxValue })
+            ThrowsOutOfRange(() => GallerySpreadLayout.IndexFilterBounds(invalidFilter), "row");
         foreach (int invalidFive in new[] { int.MinValue, -1, 5, int.MaxValue })
         {
-            ThrowsOutOfRange(() => GallerySpreadLayout.IndexFilterBounds(invalidFive), "row");
             ThrowsOutOfRange(() => GallerySpreadLayout.IndexRowBounds(invalidFive), "slot");
         }
         foreach (int invalidMoment in new[] { int.MinValue, -1, 8, int.MaxValue })
@@ -277,6 +279,7 @@ internal static class GallerySpreadChecks
             ("assets/UiCardFrame.png", "assets/UiCardFrame.png", 297, 177),
             ("assets/UiTitlePlaque.png", "assets/UiTitlePlaque.png", 220, 30),
             ("assets/UiFavoriteRibbon.png", "assets/UiFavoriteRibbon.png", 24, 40),
+            ("assets/PolaroidCardFrame.png", "assets/PolaroidCardFrame.png", 1200, 896),
             ("assets/Scenic-Spring-Day.png", "assets/Scenic-Spring-Day.png", 96, 68),
             ("assets/Scenic-Spring-Dusk.png", "assets/Scenic-Spring-Dusk.png", 96, 68),
             ("assets/Scenic-Spring-Night.png", "assets/Scenic-Spring-Night.png", 96, 68),
@@ -288,7 +291,19 @@ internal static class GallerySpreadChecks
             ("assets/Scenic-Fall-Night.png", "assets/Scenic-Fall-Night.png", 96, 68),
             ("assets/Scenic-Winter-Day.png", "assets/Scenic-Winter-Day.png", 96, 68),
             ("assets/Scenic-Winter-Dusk.png", "assets/Scenic-Winter-Dusk.png", 96, 68),
-            ("assets/Scenic-Winter-Night.png", "assets/Scenic-Winter-Night.png", 96, 68)
+            ("assets/Scenic-Winter-Night.png", "assets/Scenic-Winter-Night.png", 96, 68),
+            ("assets/Scenic-Spring-B-Day.png", "assets/Scenic-Spring-B-Day.png", 96, 68),
+            ("assets/Scenic-Spring-B-Dusk.png", "assets/Scenic-Spring-B-Dusk.png", 96, 68),
+            ("assets/Scenic-Spring-B-Night.png", "assets/Scenic-Spring-B-Night.png", 96, 68),
+            ("assets/Scenic-Summer-B-Day.png", "assets/Scenic-Summer-B-Day.png", 96, 68),
+            ("assets/Scenic-Summer-B-Dusk.png", "assets/Scenic-Summer-B-Dusk.png", 96, 68),
+            ("assets/Scenic-Summer-B-Night.png", "assets/Scenic-Summer-B-Night.png", 96, 68),
+            ("assets/Scenic-Fall-B-Day.png", "assets/Scenic-Fall-B-Day.png", 96, 68),
+            ("assets/Scenic-Fall-B-Dusk.png", "assets/Scenic-Fall-B-Dusk.png", 96, 68),
+            ("assets/Scenic-Fall-B-Night.png", "assets/Scenic-Fall-B-Night.png", 96, 68),
+            ("assets/Scenic-Winter-B-Day.png", "assets/Scenic-Winter-B-Day.png", 96, 68),
+            ("assets/Scenic-Winter-B-Dusk.png", "assets/Scenic-Winter-B-Dusk.png", 96, 68),
+            ("assets/Scenic-Winter-B-Night.png", "assets/Scenic-Winter-B-Night.png", 96, 68)
         ];
         foreach (var asset in assets)
         {

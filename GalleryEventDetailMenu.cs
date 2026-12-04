@@ -19,6 +19,20 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
     private const int RenameComponentId = 1003;
     private const int SourceComponentId = 1004;
     private const int ForkRouteComponentId = 1005;
+    private const int JukeboxComponentId = 1008;
+    private readonly string? bgmCueId;
+    internal EventIdentity Identity => entry.Resolved.Identity;
+    private static Rectangle JukeboxBounds
+    {
+        get
+        {
+            Rectangle line = Bounds(GallerySpreadLayout.DetailLocationBounds);
+            return new(line.Right - 200, line.Y + 1, 200, 30);
+        }
+    }
+    private bool HasInteractiveBgm() => !string.IsNullOrEmpty(bgmCueId) && context?.IsUnlocked is not null && context.IsStoryUnlocked(entry);
+    private bool Playing => context.Jukebox?.Owns(Identity) == true;
+
     private const int FavoriteComponentId = 1006;
     private static Rectangle FavoriteBounds => Bounds(GallerySpreadLayout.DetailFavoriteBounds);
     private static Rectangle RenameBounds => Bounds(GallerySpreadLayout.DetailRenameBounds);
@@ -40,6 +54,9 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
     private readonly string sourceStatus;
     private readonly IReadOnlyList<string> sourceParagraphs;
     private readonly string bgmSummary = "";
+    private readonly string? branchProgress;
+    private readonly ReplayForkOption? originalFork;
+    private readonly string? chronicleStamp;
     private readonly string? storyQuote;
     private readonly bool isParallelBranch;
     private readonly IReadOnlyList<ReplayForkOption>? forkOptions;
@@ -91,12 +108,23 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
         sourceStatus = source.Status;
         sourceParagraphs = source.Details.Where(text => !string.IsNullOrWhiteSpace(text)).ToArray();
         isParallelBranch = context.IsParallelBranch(entry);
-        bgmSummary = context.MusicTitle(entry);
+        bgmCueId = context.IsStoryUnlocked(entry) ? GalleryMusicNames.ExtractCueId(entry.Resolved) : null;
+        bgmSummary = EventMusicExtractor.FormatTrackTitle(bgmCueId, GalleryMusicNames.ResolveCueTitle, i18n.Get("event-detail.bgm-none"));
+        if (context.ChronicleDate(entry.EventId) is { } date) chronicleStamp = context.FormatChronicleDate("chronicle.detail-stamp", date);
         storyQuote = context.StoryQuote(entry);
-        forkOptions = ReplayBranchControl.ReadForkOptions(
-            entry.Resolved,
-            raw => Event.ParseCommands(raw),
-            cmd => ArgUtility.SplitBySpaceQuoteAware(cmd));
+        forkOptions = [];
+        if (context.IsStoryUnlocked(entry))
+        {
+            var inspector = new DialogueChoiceInspector(entry.Resolved, raw => Event.ParseCommands(raw),
+                cmd => ArgUtility.SplitBySpaceQuoteAware(cmd), key => SafeTranslationLoader.TryLoad(Game1.content, key));
+            forkOptions = inspector.Forks;
+            bool seen = Game1.player?.eventsSeen.Contains(entry.EventId) == true;
+            var answers = Game1.player?.dialogueQuestionsAnswered.ToHashSet(StringComparer.Ordinal);
+            var mail = Game1.player?.mailReceived.ToHashSet(StringComparer.Ordinal);
+            if (inspector.MeasureBranchProgress(true, seen, answers, mail, context.Branches?.ReadTokens(Identity)) is { } progress)
+                branchProgress = i18n.Get("branch.detail-progress", new { explored = progress.Explored, total = progress.Total });
+            originalFork = forkOptions.FirstOrDefault(option => DialogueChoiceInspector.IsOriginalSaveForkOption(option, forkOptions, seen, answers, mail));
+        }
         forkOptionIndex = forkOptions.Count > 0 ? Math.Clamp(state.ForkOptionIndex, 0, forkOptions.Count - 1) : 0;
         var references = conditions.Distinct().ToDictionary(item => item, item => GalleryEventNavigation.References(item.Expression)
             .Select(id => (Id: id, Result: StoryDependencyLookup.Find(context.Catalog, id))).ToArray());
@@ -192,6 +220,7 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
             Return();
             return;
         }
+        if (HasInteractiveBgm() && JukeboxBounds.Contains(x, y)) { ToggleMusic(); return; }
         if (FavoriteBounds.Contains(x, y)) { FocusComponent(FavoriteComponentId); ToggleFavorite(); return; }
         if (RenameBounds.Contains(x, y)) { Rename(); return; }
         if (Bounds(GallerySpreadLayout.DetailSourceBounds).Contains(x, y)) { ToggleSource(); return; }
@@ -239,7 +268,33 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
         base.releaseLeftClick(x, y);
     }
 
-    public override void receiveRightClick(int x, int y, bool playSound = true) => Return();
+    public override void receiveRightClick(int x, int y, bool playSound = true)
+    {
+        if (HasInteractiveBgm() && ToScreen(JukeboxBounds).Contains(x, y)) OpenMusicStories();
+        else Return();
+    }
+
+    private void ToggleMusic()
+    {
+        if (!HasInteractiveBgm()) return;
+        FocusComponent(JukeboxComponentId);
+        if (context.Jukebox?.Toggle(Identity, bgmCueId!) != true)
+            Game1.addHUDMessage(new HUDMessage(i18n.Get("jukebox.unavailable", new { bgm = bgmSummary }), HUDMessage.error_type));
+        else Game1.playSound("smallSelect");
+    }
+
+    private void OpenMusicStories()
+    {
+        SaveState(JukeboxComponentId);
+        context.Jukebox?.StopForScreen();
+        context.Navigation.OpenQueryFiltered(new QueryFilter { Bgm = bgmCueId });
+    }
+
+    protected override void cleanupBeforeExit()
+    {
+        context?.Jukebox?.StopForScreen();
+        base.cleanupBeforeExit();
+    }
 
     // Keyboard navigation shows its focus until the mouse moves again.
     public override void performHoverAction(int x, int y)
@@ -280,6 +335,7 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
 
     public override void receiveGamePadButton(Buttons button)
     {
+        if (button == Buttons.X && currentlySnappedComponent?.myID == JukeboxComponentId && HasInteractiveBgm()) { OpenMusicStories(); return; }
         if (button == Buttons.B)
         {
             Return();
@@ -309,6 +365,7 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
         {
             FollowItem(referenceLinks[reference].Item);
         }
+        else if (focusedId == JukeboxComponentId) ToggleMusic();
         else if (currentlySnappedComponent?.myID == SourceComponentId) ToggleSource();
         else if (currentlySnappedComponent?.myID == ForkRouteComponentId && HasForkSelector()) StepForkRoute(1);
         else if (currentlySnappedComponent?.myID == FavoriteComponentId) ToggleFavorite();
@@ -336,6 +393,18 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
             return;
         }
 
+        if (current == JukeboxComponentId)
+        {
+            if (direction == 2) FocusComponent(SourceComponentId);
+            if (direction == 3) FocusComponent(GalleryBookChrome.RibbonTabBaseId + (int)state.OriginTab);
+            if (direction == 1) FocusComponent(PhotosComponentId);
+            return;
+        }
+        if (direction == 0 && current is SourceComponentId or PhotosComponentId && HasInteractiveBgm())
+        {
+            FocusComponent(JukeboxComponentId);
+            return;
+        }
         if (current == SourceComponentId)
         {
             if (direction == 1) FocusComponent(PhotosComponentId);
@@ -514,16 +583,21 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
         else if (!canReplay && replayBounds.Contains(logicalMouseX, logicalMouseY))
             GalleryDrawing.DrawHoverTextSafe(b, GalleryDrawing.ParseTextSafe(i18n.Get(replayAccess.ReasonKey ?? "event.locked"), Game1.smallFont,
                 Math.Max(160, Math.Min(520, viewportWidth - 80))), Game1.smallFont);
+        else if (HasInteractiveBgm() && (JukeboxBounds.Contains(logicalMouseX, logicalMouseY) || Focused(JukeboxComponentId)))
+            GalleryDrawing.DrawHoverTextSafe(b, GalleryDrawing.ParseTextSafe(context.Locations.Get(entry.LocationName) + "\n"
+                + i18n.Get(Playing ? "jukebox.playing-tooltip" : "jukebox.play-tooltip", new { bgm = bgmSummary }),
+                Game1.smallFont, Math.Max(160, Math.Min(560, viewportWidth - 80))), Game1.smallFont);
         else if (SourceHovered() || Focused(SourceComponentId))
             GalleryDrawing.DrawHoverTextSafe(b, GalleryDrawing.ParseTextSafe(state.SourceExpanded ? i18n.Get("source.collapse")
                 : sourceSummary + "\n" + sourceStatus + "\n" + i18n.Get("source.expand"), Game1.smallFont,
                 Math.Max(160, Math.Min(520, viewportWidth - 80))), Game1.smallFont);
         else if (HasForkSelector() && (ForkRouteHovered() || Focused(ForkRouteComponentId)))
-            GalleryDrawing.DrawHoverTextSafe(b, GalleryDrawing.ParseTextSafe(i18n.Get("replay.route-tooltip", new { detail = CurrentForkDetail() }),
+            GalleryDrawing.DrawHoverTextSafe(b, GalleryDrawing.ParseTextSafe(i18n.Get("replay.route-tooltip", new { detail = CurrentForkDetail() })
+                + (originalFork == CurrentForkOption() ? "\n" + i18n.Get("replay.route-original-note") : ""),
                 Game1.smallFont, Math.Max(160, Math.Min(520, viewportWidth - 80))), Game1.smallFont);
         else if (Bounds(GallerySpreadLayout.DetailEventIdBounds).Contains(logicalMouseX, logicalMouseY)
             || leftPanel is null && Bounds(GallerySpreadLayout.LeftRowBounds(1)).Contains(logicalMouseX, logicalMouseY))
-            GalleryDrawing.DrawHoverTextSafe(b, GalleryDrawing.ParseTextSafe(context.CardTitle(entry, character?.Name) + "\n" + i18n.Get("event-detail.event-id", new { id = entry.EventId }),
+            GalleryDrawing.DrawHoverTextSafe(b, GalleryDrawing.ParseTextSafe(context.CardTitle(entry, character?.Name) + "\n" + i18n.Get("event-detail.event-id", new { id = entry.EventId }) + (chronicleStamp is null ? "" : "\n" + chronicleStamp),
                 Game1.smallFont, Math.Max(160, Math.Min(560, viewportWidth - 80))), Game1.smallFont);
         else if (ToScreen(Bounds(GallerySpreadLayout.DetailLocationBounds)).Contains(Game1.getMouseX(true), Game1.getMouseY(true)))
             GalleryDrawing.DrawHoverTextSafe(b, GalleryDrawing.ParseTextSafe(LocationAndMusicLine(), Game1.smallFont,
@@ -555,7 +629,19 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
         GalleryBookChrome.DrawPageTitle(b, i18n.Get("event-detail.title"), menuScale, drawOffsetX, drawOffsetY);
         string titleText = context.CardTitle(entry, character?.Name) + GalleryDrawing.TextSeparator + "ID " + entry.EventId;
         DrawHeaderLine(b, titleText, Bounds(GallerySpreadLayout.DetailEventIdBounds));
-        DrawHeaderLine(b, LocationAndMusicLine(), Bounds(GallerySpreadLayout.DetailLocationBounds));
+        Rectangle line = Bounds(GallerySpreadLayout.DetailLocationBounds);
+        if (HasInteractiveBgm())
+        {
+            Rectangle badge = JukeboxBounds;
+            line.Width = badge.Left - line.X - 6;
+            DrawHeaderLine(b, context.Locations.Get(entry.LocationName), line);
+            b.Draw(Game1.staminaRect, badge, new Color(198, 150, 84));
+            GalleryUiSkin.DrawHudIcon(b, Playing ? UiHudIcon.Pause : UiHudIcon.Music,
+                new Rectangle(badge.X + 5, badge.Y + 4, 22, 22), Color.White);
+            DrawHeaderLine(b, bgmSummary, new Rectangle(badge.X + 32, badge.Y, badge.Width - 37, badge.Height));
+            if (Focused(JukeboxComponentId)) GalleryUiSkin.DrawFocusCorners(b, badge, 8);
+        }
+        else DrawHeaderLine(b, LocationAndMusicLine(), line);
         Rectangle sourceBounds = Bounds(GallerySpreadLayout.DetailSourceBounds);
         if (SourceHovered() || Focused(SourceComponentId))
             b.Draw(Game1.staminaRect, sourceBounds, new Color(255, 240, 165) * .7f);
@@ -663,6 +749,8 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
             return 0;
         int total = 0;
         int bannerWidth = contentBounds.Width - RowPadding * 2;
+        if (branchProgress is not null) total += LineHeight(branchProgress, bannerWidth) + RowPadding * 2;
+        if (chronicleStamp is not null) total += LineHeight(chronicleStamp, bannerWidth) + RowPadding * 2;
         if (isParallelBranch)
             total += LineHeight(i18n.Get("event.parallel-branch-note"), bannerWidth) + RowPadding * 2;
         if (!string.IsNullOrWhiteSpace(storyQuote))
@@ -758,6 +846,16 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
     {
         int y = contentBounds.Y - scroll;
         int bannerWidth = contentBounds.Width - RowPadding * 2;
+        if (branchProgress is not null)
+        {
+            y += DrawWrapped(b, branchProgress, contentBounds.X + RowPadding, y + RowPadding, bannerWidth, GallerySpreadDrawing.Ink) + RowPadding * 2;
+            b.Draw(Game1.staminaRect, new Rectangle(contentBounds.X, y - 1, contentBounds.Width, 1), GallerySpreadDrawing.LightInk);
+        }
+        if (chronicleStamp is not null)
+        {
+            y += DrawWrapped(b, chronicleStamp, contentBounds.X + RowPadding, y + RowPadding, bannerWidth, new Color(115, 76, 28)) + RowPadding * 2;
+            b.Draw(Game1.staminaRect, new Rectangle(contentBounds.X, y - 1, contentBounds.Width, 1), GallerySpreadDrawing.LightInk);
+        }
         if (isParallelBranch)
         {
             string parallelNote = i18n.Get("event.parallel-branch-note");
@@ -954,6 +1052,12 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
         allClickableComponents.Add(new ClickableComponent(ToScreen(FavoriteBounds), "favorite") { myID = FavoriteComponentId, upNeighborID = SourceComponentId, rightNeighborID = RenameComponentId });
         allClickableComponents.Add(new ClickableComponent(ToScreen(RenameBounds), "rename") { myID = RenameComponentId, upNeighborID = SourceComponentId, leftNeighborID = FavoriteComponentId, rightNeighborID = PhotosComponentId });
         allClickableComponents.Add(new ClickableComponent(ToScreen(Bounds(GallerySpreadLayout.DetailSourceBounds)), "source") { myID = SourceComponentId, downNeighborID = FavoriteComponentId, rightNeighborID = PhotosComponentId });
+        if (HasInteractiveBgm())
+            allClickableComponents.Add(new ClickableComponent(ToScreen(JukeboxBounds), "jukebox")
+            {
+                myID = JukeboxComponentId, downNeighborID = SourceComponentId, rightNeighborID = PhotosComponentId,
+                leftNeighborID = GalleryBookChrome.RibbonTabBaseId + (int)state.OriginTab
+            });
         GalleryBookChrome.AddRibbonTabComponents(allClickableComponents, ToScreen, BackComponentId, albumPage: true, upNeighborId: FavoriteComponentId);
         if (HasForkSelector())
             allClickableComponents.Add(new ClickableComponent(ToScreen(ForkRouteBounds), "fork-route") { myID = ForkRouteComponentId, upNeighborID = FavoriteComponentId });

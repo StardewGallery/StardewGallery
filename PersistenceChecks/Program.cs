@@ -4,6 +4,9 @@ string tempRoot = Path.Combine(Path.GetTempPath(), "sg-persist-checks-" + Guid.N
 Directory.CreateDirectory(tempRoot);
 try
 {
+    ScenicPinChecks.Run();
+    ExploredBranchChecks.Run();
+    StoryChronicleChecks.Run(tempRoot);
     EventPhotoChecks.Run();
     EventNameChecks.Run(tempRoot);
 

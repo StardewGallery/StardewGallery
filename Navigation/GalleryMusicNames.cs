@@ -27,16 +27,19 @@ internal static class GalleryMusicNames
         return cueId.Trim();
     }
 
-    internal static string FormatForDetail(ResolvedEvent entry, ITranslationHelper i18n)
+    internal static string? ExtractCueId(ResolvedEvent entry)
     {
-        IReadOnlySet<string>? answers = Game1.player?.dialogueQuestionsAnswered?.ToHashSet(StringComparer.Ordinal);
-        string? cue = EventMusicExtractor.ExtractCueId(
-            entry,
-            raw => Event.ParseCommands(raw),
-            cmd => ArgUtility.SplitBySpaceQuoteAware(cmd),
-            answers);
-        return EventMusicExtractor.FormatTrackTitle(cue, ResolveCueTitle, i18n.Get("event-detail.bgm-none"));
+        try
+        {
+            var answers = Game1.player?.dialogueQuestionsAnswered?.ToHashSet(StringComparer.Ordinal);
+            return EventMusicExtractor.ExtractCueId(entry, raw => Event.ParseCommands(raw),
+                cmd => ArgUtility.SplitBySpaceQuoteAware(cmd), answers);
+        }
+        catch { return null; }
     }
+
+    internal static string FormatForDetail(ResolvedEvent entry, ITranslationHelper i18n)
+        => EventMusicExtractor.FormatTrackTitle(ExtractCueId(entry), ResolveCueTitle, i18n.Get("event-detail.bgm-none"));
 
     internal static string? ResolveActiveReplayTitle(string? staticCue)
     {

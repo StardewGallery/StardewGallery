@@ -44,6 +44,11 @@ internal static class PhotoCaptureChecks
         Check(Buffer(false), "A pending photo routes the 100% zoom world through Game1.screen for that frame");
         photosType.GetMethod("PrepareCapture", Members)!.Invoke(photos, [playing]);
         Check(!playing.skippable, "The skip button is hidden while the photographed frame is drawn");
+        photosType.GetMethod("Update", Members)!.Invoke(photos, [null]);
+        Check(playing.skippable && !Buffer(false), "Cancellation restores the original event and releases the buffer");
+        request.SetValue(photos, Activator.CreateInstance(requestType, Members, null, [null, identity, playing], null));
+        photosType.GetMethod("PrepareCapture", Members)!.Invoke(photos, [playing]);
+        Check(!playing.skippable, "A new capture can hide the skip button after cancellation");
         // No graphics device exists here, so the capture itself fails; the skip button must still come back.
         photosType.GetMethod("Capture", Members)!.Invoke(photos, [null, playing]);
         Check(playing.skippable && request.GetValue(photos) is null && !Buffer(false),

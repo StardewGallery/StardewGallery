@@ -13,6 +13,7 @@ internal sealed class EventPhotoStore
     /// <summary>Earlier catalogs kept per event in <c>archive/</c>; removed photos there are never deleted.</summary>
     internal const int MaxIndexBackups = 5;
 
+    private readonly object sync = new();
     private readonly string rootPath;
     private readonly string profileFolderName;
     private readonly string directory;
@@ -47,45 +48,47 @@ internal sealed class EventPhotoStore
 
     internal EventPhotoSet Read(EventIdentity identity)
     {
-        if (sets.TryGetValue(identity, out EventPhotoSet? value))
-            return value;
-        string path = Path.Combine(EventDirectory(identity), "index.json");
-        if (!fs.FileExists(path))
-            return sets[identity] = new([], null);
-        try { return sets[identity] = ReadDocument(path, identity); }
-        catch (NotSupportedException error)
+        lock (sync)
         {
-            warn(error.Message);
-            return sets[identity] = new([], null, ReadOnly: true);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
-        {
-            warn($"Photo index unreadable: {error.Message}");
-            string archive = Path.Combine(EventDirectory(identity), "archive");
-            if (fs.DirectoryExists(archive))
-                foreach (string backup in fs.EnumerateFiles(archive, "index-*.json").OrderByDescending(Path.GetFileName))
+            if (sets.TryGetValue(identity, out EventPhotoSet? value))
+                return value;
+            string path = Path.Combine(EventDirectory(identity), "index.json");
+            if (!fs.FileExists(path))
+                return sets[identity] = new([], null);
+            try { return sets[identity] = ReadDocument(path, identity); }
+            catch (NotSupportedException error)
+            {
+                warn(error.Message);
+                return sets[identity] = new([], null, ReadOnly: true);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
+            {
+                warn($"Photo index unreadable: {error.Message}");
+                string archive = Path.Combine(EventDirectory(identity), "archive");
+                foreach (string backup in SafeEntries(() => fs.EnumerateFiles(archive, "index-*.json")).OrderByDescending(Path.GetFileName))
                 {
                     try { return sets[identity] = ReadDocument(backup, identity); }
                     catch (Exception backupError) when (backupError is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or NotSupportedException) { }
                 }
-            // Preserve an unreadable catalog until the player repairs it; never overwrite unknown data.
-            return sets[identity] = new([], null, ReadOnly: true);
+                // Preserve an unreadable catalog until the player repairs it; never overwrite unknown data.
+                return sets[identity] = new([], null, ReadOnly: true);
+            }
         }
     }
 
     internal IReadOnlyList<(EventIdentity Identity, EventPhotoSet Photos)> ReadWeddingMemories()
     {
-        if (scannedWeddings is null)
+        lock (sync)
         {
-            HashSet<EventIdentity> found = [];
-            foreach ((EventIdentity key, EventPhotoSet cached) in sets)
+            if (scannedWeddings is null)
             {
-                if (WeddingMemento.IsWeddingIdentity(key) && (cached.Photos.Count > 0 || cached.WeddingDate is not null))
-                    found.Add(key);
-            }
-            if (fs.DirectoryExists(directory))
-            {
-                foreach (string subDir in fs.EnumerateDirectories(directory))
+                HashSet<EventIdentity> found = [];
+                foreach ((EventIdentity key, EventPhotoSet cached) in sets)
+                {
+                    if (WeddingMemento.IsWeddingIdentity(key) && (cached.Photos.Count > 0 || cached.WeddingDate is not null))
+                        found.Add(key);
+                }
+                foreach (string subDir in SafeEntries(() => fs.EnumerateDirectories(directory)))
                 {
                     if (TryDiscoverWeddingIdentity(subDir, out EventIdentity weddingId))
                     {
@@ -94,16 +97,16 @@ internal sealed class EventPhotoStore
                             found.Add(weddingId);
                     }
                 }
+                scannedWeddings = found
+                    .OrderBy(id => id.StorageEventId, StringComparer.Ordinal)
+                    .ToList();
             }
-            scannedWeddings = found
-                .OrderBy(id => id.StorageEventId, StringComparer.Ordinal)
-                .ToList();
-        }
 
-        return scannedWeddings
-            .Select(id => (id, Read(id)))
-            .Where(pair => pair.Item2.Photos.Count > 0 || pair.Item2.WeddingDate is not null)
-            .ToArray();
+            return scannedWeddings
+                .Select(id => (id, Read(id)))
+                .Where(pair => pair.Item2.Photos.Count > 0 || pair.Item2.WeddingDate is not null)
+                .ToArray();
+        }
     }
 
     internal EventPhoto Add(EventIdentity identity, byte[] image, byte[] thumbnail)
@@ -111,66 +114,75 @@ internal sealed class EventPhotoStore
 
     internal EventPhoto Add(EventIdentity identity, byte[] image, byte[] thumbnail, WeddingDateRecord? weddingDate)
     {
-        EventPhotoSet old = Writable(identity);
-        WeddingDateRecord? effectiveWedding = weddingDate?.Normalized() ?? old.WeddingDate;
-        if (effectiveWedding is { IsValid: false })
-            throw new ArgumentException("Wedding date metadata is invalid.", nameof(weddingDate));
+        lock (sync)
+        {
+            EventPhotoSet old = Writable(identity);
+            WeddingDateRecord? effectiveWedding = weddingDate?.Normalized() ?? old.WeddingDate;
+            if (effectiveWedding is { IsValid: false })
+                throw new ArgumentException("Wedding date metadata is invalid.", nameof(weddingDate));
 
-        var dimensions = PngSize(image);
-        PngSize(thumbnail);
-        string id = Guid.NewGuid().ToString("N");
-        EventPhoto photo = new(id, DateTimeOffset.UtcNow, dimensions.Width, dimensions.Height);
-        fs.CreateDirectory(EventDirectory(identity));
-        string imagePath = ImagePath(identity, id), thumbnailPath = ImagePath(identity, id, thumbnail: true);
-        try
-        {
-            fs.WriteNewFlushed(imagePath, image);
-            fs.WriteNewFlushed(thumbnailPath, thumbnail);
-            Commit(identity, new(old.Photos.Append(photo).ToArray(), old.Photos.Count == 0 ? id : old.CoverId, WeddingDate: effectiveWedding));
-            if (WeddingMemento.IsWeddingIdentity(identity) && scannedWeddings is not null && !scannedWeddings.Contains(identity))
-                scannedWeddings.Add(identity);
+            var dimensions = PngSize(image);
+            PngSize(thumbnail);
+            string id = Guid.NewGuid().ToString("N");
+            EventPhoto photo = new(id, DateTimeOffset.UtcNow, dimensions.Width, dimensions.Height);
+            fs.CreateDirectory(EventDirectory(identity));
+            string imagePath = ImagePath(identity, id), thumbnailPath = ImagePath(identity, id, thumbnail: true);
+            try
+            {
+                fs.WriteNewFlushed(imagePath, image);
+                fs.WriteNewFlushed(thumbnailPath, thumbnail);
+                Commit(identity, new(old.Photos.Append(photo).ToArray(), old.Photos.Count == 0 ? id : old.CoverId, WeddingDate: effectiveWedding));
+                if (WeddingMemento.IsWeddingIdentity(identity) && scannedWeddings is not null && !scannedWeddings.Contains(identity))
+                    scannedWeddings.Add(identity);
+            }
+            catch
+            {
+                // An uncommitted photo has no catalog entry; don't leave its new files behind.
+                foreach (string path in new[] { imagePath, thumbnailPath })
+                    try { if (fs.FileExists(path)) fs.DeleteFile(path); } catch { }
+                throw;
+            }
+            return photo;
         }
-        catch
-        {
-            // An uncommitted photo has no catalog entry; don't leave its new files behind.
-            foreach (string path in new[] { imagePath, thumbnailPath })
-                try { if (fs.FileExists(path)) fs.DeleteFile(path); } catch { }
-            throw;
-        }
-        return photo;
     }
 
     internal void SetCover(EventIdentity identity, string? id)
     {
-        EventPhotoSet old = Writable(identity);
-        if (id is not null && !old.Photos.Any(photo => photo.Id == id))
-            throw new ArgumentException("Photo isn't in this event.", nameof(id));
-        if (id is not null)
+        lock (sync)
         {
-            using Stream image = fs.OpenRead(ImagePath(identity, id));
-            ValidatePng(image);
+            EventPhotoSet old = Writable(identity);
+            if (id is not null && !old.Photos.Any(photo => photo.Id == id))
+                throw new ArgumentException("Photo isn't in this event.", nameof(id));
+            if (id is not null)
+            {
+                using Stream image = fs.OpenRead(ImagePath(identity, id));
+                ValidatePng(image);
+            }
+            Commit(identity, old with { CoverId = id });
         }
-        Commit(identity, old with { CoverId = id });
     }
 
     internal void Archive(EventIdentity identity, string id)
     {
-        EventPhotoSet old = Writable(identity);
-        if (!old.Photos.Any(photo => photo.Id == id))
-            throw new ArgumentException("Photo isn't in this event.", nameof(id));
-        // Commit the new catalog first. A failed move can only leave an unreferenced image, never a broken selected cover.
-        Commit(identity, old with
+        lock (sync)
         {
-            Photos = old.Photos.Where(photo => photo.Id != id).ToArray(),
-            CoverId = old.CoverId == id ? null : old.CoverId
-        });
-        string archive = Path.Combine(EventDirectory(identity), "archive", id + "-" + Guid.NewGuid().ToString("N"));
-        fs.CreateDirectory(archive);
-        foreach (bool thumbnail in new[] { false, true })
-        {
-            string image = ImagePath(identity, id, thumbnail);
-            if (fs.FileExists(image))
-                fs.MoveFile(image, Path.Combine(archive, Path.GetFileName(image)));
+            EventPhotoSet old = Writable(identity);
+            if (!old.Photos.Any(photo => photo.Id == id))
+                throw new ArgumentException("Photo isn't in this event.", nameof(id));
+            // Commit the new catalog first. A failed move can only leave an unreferenced image, never a broken selected cover.
+            Commit(identity, old with
+            {
+                Photos = old.Photos.Where(photo => photo.Id != id).ToArray(),
+                CoverId = old.CoverId == id ? null : old.CoverId
+            });
+            string archive = Path.Combine(EventDirectory(identity), "archive", id + "-" + Guid.NewGuid().ToString("N"));
+            fs.CreateDirectory(archive);
+            foreach (bool thumbnail in new[] { false, true })
+            {
+                string image = ImagePath(identity, id, thumbnail);
+                if (fs.FileExists(image))
+                    fs.MoveFile(image, Path.Combine(archive, Path.GetFileName(image)));
+            }
         }
     }
 
@@ -181,43 +193,47 @@ internal sealed class EventPhotoStore
     /// </summary>
     internal bool Adopt(EventIdentity current, EventIdentity former)
     {
-        string formerIndex = Path.Combine(EventDirectory(former), "index.json");
-        if (current == former || !fs.FileExists(formerIndex))
-            return false;
-        EventPhotoSet source = Read(former), target = Read(current);
-        if (source.ReadOnly || target.ReadOnly)
-            return false;
-        EventPhoto[] added = source.Photos.Where(photo => target.Photos.All(existing => existing.Id != photo.Id)).ToArray();
-        if (added.Length > 0)
+        lock (sync)
         {
-            List<string> copied = [];
-            try
+            string formerIndex = Path.Combine(EventDirectory(former), "index.json");
+            if (current == former || !fs.FileExists(formerIndex))
+                return false;
+            EventPhotoSet source = Read(former), target = Read(current);
+            if (source.ReadOnly || target.ReadOnly)
+                return false;
+            EventPhoto[] added = source.Photos.Where(photo => target.Photos.All(existing => existing.Id != photo.Id)).ToArray();
+            if (added.Length > 0 || target.WeddingDate is null && source.WeddingDate is not null)
             {
-                fs.CreateDirectory(EventDirectory(current));
-                foreach (EventPhoto photo in added)
-                foreach (bool thumbnail in new[] { false, true })
+                List<string> copied = [];
+                try
                 {
-                    string from = ImagePath(former, photo.Id, thumbnail), to = ImagePath(current, photo.Id, thumbnail);
-                    if (!fs.FileExists(from) || fs.FileExists(to))
-                        continue;
-                    fs.CopyFile(from, to);
-                    copied.Add(to);
+                    fs.CreateDirectory(EventDirectory(current));
+                    foreach (EventPhoto photo in added)
+                    foreach (bool thumbnail in new[] { false, true })
+                    {
+                        string from = ImagePath(former, photo.Id, thumbnail), to = ImagePath(current, photo.Id, thumbnail);
+                        if (!fs.FileExists(from) || fs.FileExists(to))
+                            continue;
+                        fs.CopyFile(from, to);
+                        copied.Add(to);
+                    }
+                    Commit(current, new(target.Photos.Concat(added).ToArray(), target.CoverId ?? source.CoverId, WeddingDate: target.WeddingDate ?? source.WeddingDate));
                 }
-                Commit(current, new(target.Photos.Concat(added).ToArray(), target.CoverId ?? source.CoverId, WeddingDate: target.WeddingDate ?? source.WeddingDate));
+                catch
+                {
+                    foreach (string path in copied)
+                        try { fs.DeleteFile(path); } catch { }
+                    throw;
+                }
             }
-            catch
-            {
-                foreach (string path in copied)
-                    try { fs.DeleteFile(path); } catch { }
-                throw;
-            }
+            // Retire the old catalog so photos archived later don't return from it.
+            string archive = Path.Combine(EventDirectory(former), "archive");
+            fs.CreateDirectory(archive);
+            fs.MoveFile(formerIndex, Path.Combine(archive, $"index-adopted-{DateTime.UtcNow:yyyyMMddHHmmssfffffff}-{Guid.NewGuid():N}.json"));
+            sets.Remove(former);
+            scannedWeddings = null;
+            return true;
         }
-        // Retire the old catalog so photos archived later don't return from it.
-        string archive = Path.Combine(EventDirectory(former), "archive");
-        fs.CreateDirectory(archive);
-        fs.MoveFile(formerIndex, Path.Combine(archive, $"index-adopted-{DateTime.UtcNow:yyyyMMddHHmmssfffffff}-{Guid.NewGuid():N}.json"));
-        sets.Remove(former);
-        return true;
     }
 
     internal string ImagePath(EventIdentity identity, string id, bool thumbnail = false)
@@ -230,9 +246,12 @@ internal sealed class EventPhotoStore
     // Covers are looked up while drawing, so hash each event's folder name once.
     internal string EventDirectory(EventIdentity identity)
     {
-        if (!directories.TryGetValue(identity, out string? path))
-            directories[identity] = path = Path.Combine(directory, EventFolderHash(identity));
-        return path;
+        lock (sync)
+        {
+            if (!directories.TryGetValue(identity, out string? path))
+                directories[identity] = path = Path.Combine(directory, EventFolderHash(identity));
+            return path;
+        }
     }
 
     private static string EventFolderHash(EventIdentity identity)
@@ -342,22 +361,29 @@ internal sealed class EventPhotoStore
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
             {
                 string archive = Path.Combine(subDir, "archive");
-                if (fs.DirectoryExists(archive))
+                foreach (string backup in SafeEntries(() => fs.EnumerateFiles(archive, "index-*.json")).OrderByDescending(Path.GetFileName))
                 {
-                    foreach (string backup in fs.EnumerateFiles(archive, "index-*.json").OrderByDescending(Path.GetFileName))
+                    try
                     {
-                        try
-                        {
-                            if (TryPeekWeddingIdentity(backup, out identity))
-                                return true;
-                        }
-                        catch { }
+                        if (TryPeekWeddingIdentity(backup, out identity))
+                            return true;
                     }
+                    catch { }
                 }
             }
         }
         identity = default;
         return false;
+    }
+
+    private string[] SafeEntries(Func<IEnumerable<string>> enumerate)
+    {
+        try { return enumerate().ToArray(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            warn("Photo directories or backups could not be listed: " + error.Message);
+            return [];
+        }
     }
 
     private bool TryPeekWeddingIdentity(string path, out EventIdentity identity)

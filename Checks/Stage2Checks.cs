@@ -12,6 +12,18 @@ internal static class Stage2Checks
         CheckStoryQuotes(splitArgs);
         CheckMusicExtraction(splitArgs);
         CheckReplayBranchControl(splitArgs);
+        var resolved = Event("Town", "42", "none|0 0|Sam 1 1 2|speak Sam \"#$q 11 null#Pick#$r 11 +50 A#One#$r 12 -30 B#Two#$r -1 0 C#None\"|fork key alt|end");
+        var inspector = new DialogueChoiceInspector(resolved, raw => raw.Split('|'), splitArgs);
+        Assert(inspector.Friendship.Count == 2 && inspector.Friendship["11"] == 50 && inspector.Friendship["12"] == -30,
+            "choice IDs and signed base friendship exclude -1");
+        var answers = new HashSet<string> { "11" };
+        var mail = new HashSet<string> { "key" };
+        var stored = new HashSet<string> { "r:12", "f:town:key:alt", "removed" };
+        Assert(inspector.MeasureBranchProgress(true, true, answers, mail, stored) == (3, 4), "merge original and explored choices and forks once");
+        Assert(inspector.MeasureBranchProgress(true, true, answers, null, stored) == (4, 4), "seen main route counts without its fork flag");
+        Assert(inspector.MeasureBranchProgress(false, true, answers, mail, stored) is null, "locked branch counts hidden");
+        Assert(new DialogueChoiceInspector(Event("Town", "43", "none|0 0|Sam 1 1 2|end"), raw => raw.Split('|'), splitArgs)
+            .MeasureBranchProgress(true, true, null, null, null) is null, "linear story has no branch count");
         CheckTheaterHud();
         Console.WriteLine($"Stage 2 checks passed ({passed} assertions: parallel If-routes, encounter clues, anti-spoiler quotes, BGM, $q/fork sandbox, HUD fade).");
     }

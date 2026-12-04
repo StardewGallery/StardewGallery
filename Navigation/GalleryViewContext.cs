@@ -14,7 +14,14 @@ internal sealed record GalleryViewContext(GalleryCatalog Catalog, ITranslationHe
     internal ICharacterAppearance Appearance { get; init; } = null!;
     internal EventNameStore? Names { get; init; }
     internal FavoriteEventStore? Favorites { get; init; }
+    internal ExploredBranchStore? Branches { get; init; }
+    internal StoryChronicleStore? Chronicle { get; init; }
+    internal StoryDateRecord? ChronicleDate(string? eventId) => Chronicle?.TryGet(eventId);
+    internal string FormatChronicleDate(string key, StoryDateRecord date) => I18n.Get(key,
+        new { year = date.Year, season = I18n.Get("season." + date.Season), day = date.DayOfMonth });
+    internal GalleryJukeboxController? Jukebox { get; init; }
     internal bool ShowControllerEvents { get; init; }
+    internal ScenicPinStore? ScenicPins { get; init; }
     internal ScenicBackdropRenderer? ScenicRenderer { get; init; }
     internal bool IsFavorite(EventIdentity identity) => Favorites?.IsFavorite(identity) == true;
     /// <summary>Set for Chinese: searches typed in Latin letters also match Chinese names by pinyin.</summary>
@@ -157,7 +164,7 @@ internal sealed record GalleryViewContext(GalleryCatalog Catalog, ITranslationHe
         }
     }
 
-    private (int NamesRevision, bool ShowControllerEvents, StorySearchIndex Index, float RowScale)? queryIndex;
+    private (int NamesRevision, bool ShowControllerEvents, bool Unlocked, int SeenCount, StorySearchIndex Index, float RowScale)? queryIndex;
 
     /// <summary>
     /// The query page is rebuilt on every visit; keep its index and row text scale for this view
@@ -166,10 +173,13 @@ internal sealed record GalleryViewContext(GalleryCatalog Catalog, ITranslationHe
     internal (StorySearchIndex Index, float RowScale) QueryIndex(Func<(StorySearchIndex Index, float RowScale)> build)
     {
         int revision = Names?.Revision ?? 0;
-        if (queryIndex is { } cached && cached.NamesRevision == revision && cached.ShowControllerEvents == ShowControllerEvents)
+        bool unlocked = IsUnlocked?.Invoke() == true;
+        int seenCount = Game1.player?.eventsSeen.Count ?? 0;
+        if (queryIndex is { } cached && cached.NamesRevision == revision && cached.ShowControllerEvents == ShowControllerEvents
+            && cached.Unlocked == unlocked && cached.SeenCount == seenCount)
             return (cached.Index, cached.RowScale);
         (StorySearchIndex index, float rowScale) = build();
-        queryIndex = (revision, ShowControllerEvents, index, rowScale);
+        queryIndex = (revision, ShowControllerEvents, unlocked, seenCount, index, rowScale);
         return (index, rowScale);
     }
 }

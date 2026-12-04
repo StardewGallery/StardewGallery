@@ -15,6 +15,13 @@ internal static class ReplaySaveGuard
     private static readonly HashSet<string> warnedCommands = new(StringComparer.OrdinalIgnoreCase);
     internal static bool IsReady { get; private set; }
 
+    internal static void Unpatch(string modId)
+    {
+        IsReady = false;
+        Harmony harmony = new(modId + ".ReplayProtection");
+        harmony.UnpatchAll(harmony.Id);
+    }
+
     internal static void Apply(IModHelper helper, IMonitor log, ReplayCoordinator coordinator)
     {
         replay = coordinator;
@@ -109,10 +116,12 @@ internal static class ReplaySaveGuard
         if (__state.HasValue) __0.isMemory = __state.Value;
     }
 
-    private static bool BeforeFork(Event __0, ref string[] __1, EventContext __2, out (bool Active, bool OldVar)? __state)
+    private sealed record ForkObservation(ReplayForkEdge Edge, string[] Commands, bool? OldVar);
+
+    private static bool BeforeFork(Event __0, ref string[] __1, EventContext __2, out ForkObservation? __state)
     {
         __state = null;
-        if (!replay.OwnsEvent(__0) || replay.ForkOverride is not { } selected || selected.Mode == ReplayForkMode.FollowSave)
+        if (!replay.OwnsEvent(__0))
             return true;
         if (!ArgUtility.TryGet(__1, 1, out string? requiredId, out _, allowBlank: true, "string requiredId")
             || !ArgUtility.TryGetOptional(__1, 2, out string? newKey, out _, defaultValue: null, allowBlank: true, "string newKey")
@@ -126,7 +135,10 @@ internal static class ReplaySaveGuard
         string currentLocation = Game1.currentLocation?.Name is { Length: > 0 } liveLocation
             ? liveLocation
             : __2.Location?.Name ?? "";
-        ForkInterceptDecision decision = ReplayBranchControl.DecideFork(selected, currentLocation, requiredId, newKey, isTranslationKey);
+        ForkInterceptDecision decision = ReplayBranchControl.DecideFork(replay.ForkOverride, currentLocation, requiredId, newKey, isTranslationKey);
+        if (requiredId is not null && newKey is not null && decision != ForkInterceptDecision.ForceSkip)
+            __state = new(ReplayForkEdge.Create(currentLocation, requiredId, newKey, isTranslationKey), __0.eventCommands,
+                decision == ForkInterceptDecision.ForceJump && !isTranslationKey ? __0.specialEventVariable1 : null);
         if (decision == ForkInterceptDecision.Native)
             return true;
         if (decision == ForkInterceptDecision.ForceSkip)
@@ -148,16 +160,17 @@ internal static class ReplaySaveGuard
         }
         // Delegate to native Fork using a 1-arg fork call + temporary specialEventVariable1 on the owned replay event,
         // so Farmer.mailReceived and Farmer.dialogueQuestionsAnswered are never mutated even momentarily.
-        __state = (true, __0.specialEventVariable1);
         __0.specialEventVariable1 = true;
         __1 = ["fork", newKey!];
         return true;
     }
 
-    private static void AfterFork(Event __0, (bool Active, bool OldVar)? __state)
+    private static void AfterFork(Event __0, ForkObservation? __state, Exception? __exception)
     {
-        if (__state is { Active: true } state)
-            __0.specialEventVariable1 = state.OldVar;
+        if (__state is null) return;
+        if (__state.OldVar is bool old) __0.specialEventVariable1 = old;
+        if (__exception is null && __0.forked && !ReferenceEquals(__state.Commands, __0.eventCommands))
+            replay.ObserveFork(__state.Edge);
     }
 
     private static bool BeforeEnd(Event __instance)
@@ -170,6 +183,7 @@ internal static class ReplaySaveGuard
     private static bool BeforeSkip(Event __instance)
     {
         if (!replay.OwnsEvent(__instance)) return true;
+        replay.ObserveSkip();
         // Native skip executes reward actions and ID-specific world mutations.
         if (__instance.playerControlSequence)
             __instance.EndPlayerControlSequence();

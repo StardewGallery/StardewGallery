@@ -15,41 +15,73 @@ internal sealed class GalleryCatalogBuilder(
 {
     private readonly ConditionParser conditionParser = new(splitPreconditions, splitArguments);
 
+    // Shared by the classification passes for one build, including reachable fragment scripts.
+    private sealed class ParsedScripts(Func<string, string[]> parse, Func<string, string[]> split, int capacity)
+    {
+        private readonly Dictionary<string, string[]> scripts = new(capacity, StringComparer.Ordinal);
+        private readonly Dictionary<string, string[]> arguments = new(StringComparer.Ordinal);
+
+        internal string[] Commands(string script)
+        {
+            if (!scripts.TryGetValue(script, out var commands))
+                scripts.Add(script, commands = parse(script));
+            return commands;
+        }
+
+        internal string[] Arguments(string command)
+        {
+            if (!arguments.TryGetValue(command, out var args))
+                arguments.Add(command, args = split(command));
+            return args;
+        }
+    }
+
     internal GalleryCatalogBuildResult Build(
         IReadOnlyList<GalleryCharacter> characters,
         IReadOnlyList<ResolvedEvent> currentEvents)
     {
-        Dictionary<EventIdentity, EventEvidence> evidence = currentEvents.ToDictionary(entry => entry.Identity, ParseEvidence);
-        IReadOnlyDictionary<EventIdentity, EventOwnership> ownership = OwnershipResolver.Resolve(
-            evidence.Values.ToList(),
-            characters.Select(character => character.Name)
-                .Concat(evidence.Values.SelectMany(entry => entry.FriendshipRequirements.Keys))
-                .ToHashSet(StringComparer.Ordinal)
-        );
-        Dictionary<EventIdentity, GalleryEvent> classified = currentEvents.ToDictionary(entry => entry.Identity, entry =>
+        ParsedScripts parsed = new(parseCommands, splitArguments, currentEvents.Count);
+        Dictionary<EventIdentity, EventEvidence> evidence = new(currentEvents.Count);
+        Dictionary<string, List<EventEvidence>> byId = new(currentEvents.Count, StringComparer.Ordinal);
+        HashSet<string> ownerNames = new(characters.Count, StringComparer.Ordinal);
+        foreach (GalleryCharacter character in characters)
+            ownerNames.Add(character.Name);
+        foreach (ResolvedEvent entry in currentEvents)
+        {
+            EventEvidence facts = ParseEvidence(entry, parsed);
+            evidence.Add(entry.Identity, facts);
+            ownerNames.UnionWith(facts.FriendshipRequirements.Keys);
+            if (!byId.TryGetValue(facts.EventId, out var group))
+                byId.Add(facts.EventId, group = []);
+            group.Add(facts);
+        }
+        var ownership = OwnershipResolver.Resolve(evidence.Values.ToList(), ownerNames);
+        Dictionary<EventIdentity, GalleryEvent> classified = new(currentEvents.Count);
+        foreach (ResolvedEvent entry in currentEvents)
         {
             EventEvidence facts = evidence[entry.Identity];
-            string? internalReason = InternalFlowReason(entry);
+            string? internalReason = InternalFlowReason(entry, parsed);
             EventOwnership eventOwnership = facts.FriendshipRequirements.Count == 0 && facts.RelationshipNpcNames.Count > 0
                 ? new EventOwnership(OwnershipKind.Direct, facts.RelationshipNpcNames.Select(name => new EventOwner(name, null)).ToArray())
                 : ownership[entry.Identity];
             bool directHeart = facts.FriendshipRequirements.Count > 0 || facts.RelationshipNpcNames.Count > 0;
-            bool isController = internalReason is null && IsControllerEvent(entry);
-            return new GalleryEvent(entry, eventOwnership)
+            bool isController = internalReason is null && IsControllerEvent(entry, parsed);
+            HashSet<string> related = new(facts.Actors, StringComparer.Ordinal);
+            related.UnionWith(facts.DialogueCounts.Keys);
+            related.UnionWith(facts.FriendshipRequirements.Keys);
+            related.UnionWith(facts.RelationshipNpcNames);
+            string[] names = related.ToArray();
+            Array.Sort(names, StringComparer.Ordinal);
+            classified.Add(entry.Identity, new GalleryEvent(entry, eventOwnership)
             {
                 Kind = internalReason is not null ? StoryKind.Internal : directHeart ? StoryKind.Heart : StoryKind.Ordinary,
                 IsControllerEvent = isController,
-                RelatedNpcNames = facts.Actors.Concat(facts.DialogueCounts.Keys).Concat(facts.FriendshipRequirements.Keys)
-                    .Concat(facts.RelationshipNpcNames)
-                    .Distinct(StringComparer.Ordinal).OrderBy(name => name, StringComparer.Ordinal).ToArray(),
+                RelatedNpcNames = names,
                 ClassificationReason = internalReason ?? (isController ? "controller-no-dialogue-or-visible-stage-action"
                     : facts.FriendshipRequirements.Count > 0 ? "positive-friendship"
                     : facts.RelationshipNpcNames.Count > 0 ? "positive-relationship" : "no-confirmed-heart-relationship")
-            };
-        });
-
-        Dictionary<string, List<EventEvidence>> byId = evidence.Values.GroupBy(entry => entry.EventId, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.Ordinal);
+            });
+        }
         // A social owner is not proof of a heart story. Only continue a classified heart story,
         // with one unambiguous prerequisite and a returning subject in this scene.
         bool changed;
@@ -59,15 +91,15 @@ internal sealed class GalleryCatalogBuilder(
             foreach (EventEvidence facts in evidence.Values)
             {
                 GalleryEvent entry = classified[facts.Identity];
-                string[] previousIds = facts.PrerequisiteEventIds.Distinct(StringComparer.Ordinal).ToArray();
+                var previousIds = facts.PrerequisiteEventIds;
                 if (entry.Kind != StoryKind.Ordinary || entry.IsControllerEvent || facts.FriendshipRequirements.Count > 0
-                    || previousIds.Length != 1 || !byId.TryGetValue(previousIds[0], out List<EventEvidence>? matches)
+                    || previousIds.Count == 0 || previousIds.Any(id => id != previousIds[0]) || !byId.TryGetValue(previousIds[0], out List<EventEvidence>? matches)
                     || matches.Count != 1 || classified[matches[0].Identity] is not { Kind: StoryKind.Heart, IsControllerEvent: false } previous
                     || entry.Fragments.MissingKeys.Count > 0)
                     continue;
 
                 EventOwner[] returningOwners = previous.Ownership.Owners
-                    .Where(owner => HasStoryParticipation(entry.Resolved, owner.Name, facts)).ToArray();
+                    .Where(owner => HasStoryParticipation(entry.Resolved, owner.Name, facts, parsed)).ToArray();
                 if (returningOwners.Length == 0)
                     continue;
                 classified[facts.Identity] = entry with
@@ -85,10 +117,10 @@ internal sealed class GalleryCatalogBuilder(
         List<GalleryEvent> includedEvents = analyzedEvents
             .Where(entry => entry.Kind == StoryKind.Heart && !entry.IsControllerEvent)
             .ToList();
-        HashSet<string> galleryNames = includedEvents
-            .SelectMany(entry => entry.Ownership.Owners)
-            .Select(owner => owner.Name)
-            .ToHashSet(StringComparer.Ordinal);
+        HashSet<string> galleryNames = new(characters.Count, StringComparer.Ordinal);
+        foreach (GalleryEvent entry in includedEvents)
+            foreach (EventOwner owner in entry.Ownership.Owners)
+                galleryNames.Add(owner.Name);
         List<GalleryCharacter> galleryCharacters = characters
             .Where(character => galleryNames.Contains(character.Name))
             .ToList();
@@ -96,8 +128,8 @@ internal sealed class GalleryCatalogBuilder(
             includedEvents,
             currentEvents,
             conditionParser,
-            parseCommands,
-            splitArguments,
+            parsed.Commands,
+            parsed.Arguments,
             loadTranslation
         );
         GalleryCatalog catalog = new(
@@ -111,7 +143,7 @@ internal sealed class GalleryCatalogBuilder(
         return new GalleryCatalogBuildResult(catalog, analyzedEvents);
     }
 
-    private EventEvidence ParseEvidence(ResolvedEvent entry)
+    private EventEvidence ParseEvidence(ResolvedEvent entry, ParsedScripts parsed)
     {
         Dictionary<string, int> friendship = new(StringComparer.Ordinal);
         HashSet<string> relationships = new(StringComparer.Ordinal);
@@ -126,7 +158,7 @@ internal sealed class GalleryCatalogBuilder(
         List<string> prerequisites = conditions.OfType<SawEventCondition>().Where(condition => !condition.Negated)
             .SelectMany(condition => condition.EventIds).ToList();
 
-        string[] rootCommands = parseCommands(entry.ResolvedScript);
+        string[] rootCommands = parsed.Commands(entry.ResolvedScript);
         HashSet<string> actors = new(StringComparer.Ordinal);
         if (rootCommands.Length > 2)
         {
@@ -140,9 +172,9 @@ internal sealed class GalleryCatalogBuilder(
         }
 
         Dictionary<string, int> dialogue = new(StringComparer.Ordinal);
-        foreach (string command in Commands(entry))
+        foreach (string command in Commands(entry, parsed))
         {
-            string[] args = splitArguments(command);
+            string[] args = parsed.Arguments(command);
             if (args.Length > 1 && (args[0].Equals("speak", StringComparison.OrdinalIgnoreCase)
                 || args[0].Equals("splitSpeak", StringComparison.OrdinalIgnoreCase)
                 || args[0].Equals("textAboveHead", StringComparison.OrdinalIgnoreCase)))
@@ -174,36 +206,38 @@ internal sealed class GalleryCatalogBuilder(
         return name == "spouse" ? getSpouse() ?? name : name;
     }
 
-    private bool HasStoryParticipation(ResolvedEvent entry, string name, EventEvidence facts)
+    private bool HasStoryParticipation(ResolvedEvent entry, string name, EventEvidence facts, ParsedScripts parsed)
     {
         if (facts.DialogueCounts.ContainsKey(name))
             return true;
-        return Commands(entry).Select(splitArguments).Any(args => args.Length > 1
+        return Commands(entry, parsed).Select(parsed.Arguments).Any(args => args.Length > 1
             && ResolveActor(args[1]) == name
             && args[0].ToLowerInvariant() is "move" or "advancedmove" or "animate" or "emote" or "showframe" or "jump" or "shake");
     }
 
-    private IEnumerable<string> Commands(ResolvedEvent entry)
+    private static IEnumerable<string> Commands(ResolvedEvent entry, ParsedScripts parsed)
     {
-        foreach (string command in parseCommands(entry.ResolvedScript).Skip(3))
+        foreach (string command in parsed.Commands(entry.ResolvedScript).Skip(3))
             yield return command;
         foreach (string fragment in entry.Fragments.Scripts.Where(script => script != entry.ResolvedScript))
-            foreach (string command in parseCommands(fragment))
+            foreach (string command in parsed.Commands(fragment))
                 yield return command;
     }
 
-    internal bool IsInternalFlow(ResolvedEvent entry) => InternalFlowReason(entry) is not null;
+    internal bool IsInternalFlow(ResolvedEvent entry) => InternalFlowReason(entry, new(parseCommands, splitArguments, 1)) is not null;
 
     /// <summary>
     /// Dual predicate for silent background controller scripts (e.g., mod state-setters / offscreen triggers):
     /// true ONLY when there are (a) NO dialogue/message/question commands AND (b) NO visible non-blackout stage
     /// action commands across root and reachable fork/switchEvent fragments.
     /// </summary>
-    internal bool IsControllerEvent(ResolvedEvent entry)
+    internal bool IsControllerEvent(ResolvedEvent entry) => IsControllerEvent(entry, new(parseCommands, splitArguments, 1));
+
+    private bool IsControllerEvent(ResolvedEvent entry, ParsedScripts parsed)
     {
         if (entry.Fragments.MissingKeys.Count > 0)
             return false;
-        string[] root = parseCommands(entry.ResolvedScript);
+        string[] root = parsed.Commands(entry.ResolvedScript);
         if (root.Length < 3)
             return false;
 
@@ -233,7 +267,7 @@ internal sealed class GalleryCatalogBuilder(
         while (pending.Count > 0)
         {
             (string script, bool offscreen, bool blackedOut, bool skipHeader) = pending.Dequeue();
-            string[] commands = parseCommands(script);
+            string[] commands = parsed.Commands(script);
             int start = skipHeader ? 3 : 0;
             for (int i = start; i < commands.Length; i++)
             {
@@ -241,7 +275,7 @@ internal sealed class GalleryCatalogBuilder(
                 if (EventCommandEnumerator.TryGetQuickQuestionBranches(raw, out _))
                     return false;
 
-                string[] args = splitArguments(raw);
+                string[] args = parsed.Arguments(raw);
                 if (args.Length == 0)
                     continue;
 
@@ -291,11 +325,11 @@ internal sealed class GalleryCatalogBuilder(
         {
             if (visitedScripts.Contains(unvisited))
                 continue;
-            foreach (string raw in parseCommands(unvisited))
+            foreach (string raw in parsed.Commands(unvisited))
             {
                 if (EventCommandEnumerator.TryGetQuickQuestionBranches(raw, out _))
                     return false;
-                string[] args = splitArguments(raw);
+                string[] args = parsed.Arguments(raw);
                 if (args.Length == 0) continue;
                 string head = args[0].ToLowerInvariant();
                 if (head is "speak" or "splitspeak" or "message" or "question" or "quickquestion" or "textabovehead")
@@ -309,19 +343,19 @@ internal sealed class GalleryCatalogBuilder(
         return true;
     }
 
-    private string? InternalFlowReason(ResolvedEvent entry)
+    private string? InternalFlowReason(ResolvedEvent entry, ParsedScripts parsed)
     {
         if (entry.Fragments.MissingKeys.Count > 0)
             return null;
-        string[] root = parseCommands(entry.ResolvedScript);
+        string[] root = parsed.Commands(entry.ResolvedScript);
         if (root.Length < 3)
             return null;
         bool hiddenStage = IsOffscreen(splitPositions(root[1]));
         bool effect = false;
         bool ends = false;
-        foreach (string command in Commands(entry))
+        foreach (string command in Commands(entry, parsed))
         {
-            string[] args = splitArguments(command);
+            string[] args = parsed.Arguments(command);
             if (args.Length == 0)
                 continue;
             string head = args[0].ToLowerInvariant();
@@ -335,7 +369,7 @@ internal sealed class GalleryCatalogBuilder(
             }
             else if (head == "viewport")
             {
-                if (!IsOffscreen(args.Skip(1).ToArray()))
+                if (!IsOffscreen(args.AsSpan(1)))
                     return null;
             }
             else if (head is "mail" or "addmailreceived" or "removemailreceived" or "mailtomorrow"
@@ -358,7 +392,7 @@ internal sealed class GalleryCatalogBuilder(
             : null;
     }
 
-    private static bool IsOffscreen(string[] coordinates) => coordinates.Length >= 2
+    private static bool IsOffscreen(ReadOnlySpan<string> coordinates) => coordinates.Length >= 2
         && int.TryParse(coordinates[0], out int x) && int.TryParse(coordinates[1], out int y)
         && x < 0 && y < 0;
 }

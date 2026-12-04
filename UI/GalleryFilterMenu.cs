@@ -15,7 +15,9 @@ internal sealed class GalleryFilterMenu : GalleryToolMenu
     {
         index = new StorySearchIndex(context.Catalog, e => context.Locations.Get(e.LocationName), context.Characters.Get,
             characterKey: (entry, id) => context.Characters.Key(id, entry), locationKey: e => context.Locations.Key(e.LocationName), sourceText: T,
-            includeControllerEvents: context.ShowControllerEvents);
+            includeControllerEvents: context.ShowControllerEvents,
+            bgmCueFor: entry => GalleryMusicNames.ExtractCueId(entry.Resolved),
+            bgmTitleFor: cue => GalleryMusicNames.ResolveCueTitle(cue) ?? cue, isUnlocked: context.IsStoryUnlocked);
         if (!context.ShowControllerEvents && draft.Kind == QueryKind.Controller)
             draft = draft with { Kind = QueryKind.All };
         Rebuild(state.Focus >= 0 ? state.Focus : RowId);
@@ -31,7 +33,7 @@ internal sealed class GalleryFilterMenu : GalleryToolMenu
         }
         else
         {
-            fields.AddRange(["kind", "npc", "location", "source", "state", "encounter"]);
+            fields.AddRange(["kind", "npc", "location", "source", "state", "bgm", "encounter"]);
             foreach (string field in fields)
             {
                 string value = Choices(field).FirstOrDefault(choice => SameId(field, choice.Id, Value(field)))?.Label ?? T("filter.any");
@@ -49,7 +51,7 @@ internal sealed class GalleryFilterMenu : GalleryToolMenu
     {
         if (picker is not null || FocusId < RowId || FocusId - RowId >= fields.Count) return;
         string field = fields[FocusId - RowId];
-        if (field is "npc" or "location" or "source") { Activate(FocusId); return; }
+        if (field is "bgm" or "npc" or "location" or "source") { Activate(FocusId); return; }
         var choices = Choices(field); int selected = Array.FindIndex(choices, choice => SameId(field, choice.Id, Value(field)));
         Set(field, choices[Math.Clamp(selected + direction, 0, choices.Length - 1)].Id); Rebuild(FocusId);
     }
@@ -66,6 +68,7 @@ internal sealed class GalleryFilterMenu : GalleryToolMenu
     private string? Value(string field) => field switch
     {
         "kind" => ((int)draft.Kind).ToString(), "npc" => draft.Npc, "location" => draft.Location, "source" => draft.Source,
+        "bgm" => draft.Bgm,
         "state" => ((int)draft.Completion).ToString(), "encounter" => draft.EncounterOnly ? "1" : "0", _ => null
     };
     private void Set(string field, string? value)
@@ -75,6 +78,7 @@ internal sealed class GalleryFilterMenu : GalleryToolMenu
         {
             "kind" => draft with { Kind = (QueryKind)(number ?? 0) }, "npc" => draft with { Npc = value },
             "location" => draft with { Location = value }, "source" => draft with { Source = value },
+            "bgm" => draft with { Bgm = value },
             "state" => draft with { Completion = (QueryCompletion)(number ?? 0) },
             "encounter" => draft with { EncounterOnly = number == 1 },
             _ => draft
@@ -91,6 +95,9 @@ internal sealed class GalleryFilterMenu : GalleryToolMenu
                 .Select((key, i) => new Choice(i.ToString(), T(key))),
             "state" => new[] { "filter.any", "filter.done", "filter.pending" }.Select((key, i) => new Choice(i.ToString(), T(key))),
             "encounter" => new[] { new Choice("0", T("filter.any")), new Choice("1", T("filter.encounter-on")) },
+            "bgm" => new[] { any }.Concat(index.Rows.Where(r => r.BgmCue is not null)
+                .DistinctBy(r => r.BgmCue, StringComparer.OrdinalIgnoreCase)
+                .OrderBy(r => r.BgmTitle, StringComparer.CurrentCulture).Select(r => new Choice(r.BgmCue, r.BgmTitle))),
             "npc" => new[] { any }.Concat(index.Rows.SelectMany(row => row.Npcs).Distinct(StringComparer.Ordinal)
                 .Select(id => new Choice(id, Context.Characters.Get(id))).OrderBy(choice => choice.Label, StringComparer.CurrentCulture)),
             "location" => new[] { any }.Concat(index.Rows.Where(row => row.Event is not null).DistinctBy(row => row.LocationKey, StringComparer.OrdinalIgnoreCase)
@@ -99,16 +106,17 @@ internal sealed class GalleryFilterMenu : GalleryToolMenu
             _ => []
         };
         var choices = values.ToList();
-        if (field is "npc" or "location" && Value(field) is { } selected && !choices.Any(choice => SameId(field, choice.Id, selected)))
+        if (field is "bgm" or "npc" or "location" && Value(field) is { } selected && !choices.Any(choice => SameId(field, choice.Id, selected)))
         {
-            string label = field == "npc" ? Context.Characters.Get(selected)
+            string label = field == "bgm" ? GalleryMusicNames.ResolveCueTitle(selected) ?? selected
+                : field == "npc" ? Context.Characters.Get(selected)
                 : Context.Locations.Get(selected.StartsWith("Data/Events/", StringComparison.OrdinalIgnoreCase) ? selected[12..] : selected);
             choices.Add(new(selected, label));
         }
         return choices.ToArray();
     }
     private static bool SameId(string field, string? left, string? right)
-        => string.Equals(left, right, field is "location" or "source" ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        => string.Equals(left, right, field is "bgm" or "location" or "source" ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
     private IEnumerable<Choice> SourceChoices(Choice any)
     {
         var choices = index.Rows.Select(row => row.Source).DistinctBy(source => source.Key, StringComparer.OrdinalIgnoreCase)

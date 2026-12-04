@@ -5,6 +5,8 @@ internal sealed record StorySearchRow(GalleryEvent? Event, string Location, stri
     internal PrerequisiteEvent? Prerequisite { get; init; }
     internal EventIdentity Identity => Event?.Resolved.Identity ?? Prerequisite!.Identity;
     internal string EventId => Event?.EventId ?? Prerequisite!.EventId;
+    internal string? BgmCue { get; init; }
+    internal string BgmTitle { get; init; } = "";
     internal string Title { get; init; } = "";
     internal string DisplayTitle { get; init; } = "";
     internal EncounterClue Clue { get; init; }
@@ -28,7 +30,8 @@ internal sealed class StorySearchIndex
         Func<string, string>? sourceText = null, PinyinTable? pinyin = null,
         Func<GalleryEvent, string>? defaultStoryTitle = null,
         Func<GalleryEvent, EncounterClue>? clueFor = null,
-        bool includeControllerEvents = false)
+        bool includeControllerEvents = false, Func<GalleryEvent, string?>? bgmCueFor = null,
+        Func<string, string>? bgmTitleFor = null, Func<GalleryEvent, bool>? isUnlocked = null)
     {
         this.completed = completed ?? new HashSet<string>();
         this.pinyin = pinyin;
@@ -51,8 +54,11 @@ internal sealed class StorySearchIndex
                 string displayTitle = hasCustomTitle
                     ? customOrNamed!
                     : defaultStoryTitle?.Invoke(entry) ?? rawTitle;
+                string? cue = isUnlocked?.Invoke(entry) == true ? GalleryJukeboxRules.NormalizeFilterCue(bgmCueFor?.Invoke(entry)) : null;
                 return new StorySearchRow(entry, locationName(entry), string.Join(", ", Npcs(entry, entry.RelatedNpcNames).Select(characterName)))
                 {
+                    BgmCue = cue,
+                    BgmTitle = cue is null ? "" : bgmTitleFor?.Invoke(cue) ?? cue,
                     Title = rawTitle,
                     DisplayTitle = displayTitle,
                     Clue = clueFor?.Invoke(entry) ?? EncounterClue.None,
@@ -134,12 +140,14 @@ internal sealed class StorySearchIndex
                 QueryKind.Controller => row.Event is { IsControllerEvent: true },
                 _ => true
             })
+            && (filter.Bgm is null || GalleryJukeboxRules.SameCue(row.BgmCue, filter.Bgm))
             && (filter.Location is null || string.Equals(row.LocationKey, filter.Location, StringComparison.OrdinalIgnoreCase))
             && (filter.Npc is null || row.Npcs.Contains(filter.Npc, StringComparer.Ordinal))
             && (filter.Source is null || string.Equals(row.Source.Key, filter.Source, StringComparison.OrdinalIgnoreCase))
             && (filter.Completion == QueryCompletion.Any || completed.Contains(row.EventId) == (filter.Completion == QueryCompletion.Complete))
             && (!filter.EncounterOnly || row.Clue is EncounterClue.AvailableToday or EncounterClue.ReadyForTiming)
             && (query.Length == 0 || row.EventId.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || row.BgmTitle.Contains(query, StringComparison.CurrentCultureIgnoreCase)
                 || row.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase)
                 || row.DisplayTitle.Contains(query, StringComparison.CurrentCultureIgnoreCase)
                 || row.Identity.AssetName.Contains(query, StringComparison.OrdinalIgnoreCase)
@@ -149,6 +157,7 @@ internal sealed class StorySearchIndex
                 || row.Source.ModId?.Contains(query, StringComparison.OrdinalIgnoreCase) == true
                 || row.Npcs.Any(name => name.Contains(query, StringComparison.OrdinalIgnoreCase))
                 || spelling is not null && (pinyin!.Matches(row.Title, spelling)
+                    || pinyin.Matches(row.BgmTitle, spelling)
                     || pinyin.Matches(row.DisplayTitle, spelling)
                     || pinyin.Matches(row.Location, spelling)
                     || pinyin.Matches(row.Characters, spelling))))

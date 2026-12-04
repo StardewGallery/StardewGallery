@@ -13,13 +13,15 @@ namespace StardewGallery;
 /// </summary>
 internal sealed class GalleryMomentsMenu : IClickableMenu
 {
+    private const int ViewToggleComponentId = 1010;
+    private static Rectangle ToggleBounds => GalleryBookChrome.ToRect(GallerySpreadLayout.MomentsViewToggleBounds);
     private const int Columns = 4;
     private const int VisibleRows = 2;
     private const int PageSize = Columns * VisibleRows; // 8 keepsake cards per spread (2x2 left + 2x2 right)
     private const int DefaultEmptyFocusId = GalleryBookChrome.RibbonTabBaseId + 2;
     private const int CardComponentBase = 2000;
 
-    private sealed record MomentItem(EventIdentity Identity, GalleryEvent? Story, WeddingDateRecord? WeddingDate)
+    private sealed record MomentItem(EventIdentity Identity, GalleryEvent? Story, WeddingDateRecord? WeddingDate, StoryDateRecord? Date = null)
     {
         internal bool IsWedding => Story is null;
     }
@@ -55,6 +57,18 @@ internal sealed class GalleryMomentsMenu : IClickableMenu
     private void RebuildItems()
     {
         items.Clear();
+        if (state.ChronicleView)
+        {
+            var stories = context.Catalog.StoryEntries.Where(entry => entry.Kind is StoryKind.Heart or StoryKind.Ordinary && !entry.IsControllerEvent);
+            var weddings = context.Photos.ReadWeddingMemories().Select(pair => (pair.Identity, pair.Photos.WeddingDate));
+            foreach (var memory in StoryChronicleTimeline.Build(stories.Select(e => e.Resolved.Identity),
+                Game1.player.eventsSeen.ToHashSet(StringComparer.Ordinal), weddings, context.ChronicleDate))
+            {
+                WeddingDateRecord? wedding = memory.IsWedding && memory.Date is { } date ? new(date.Year, date.Season, date.DayOfMonth) : null;
+                items.Add(new(memory.Identity, memory.IsWedding ? null : context.Catalog.Find(memory.Identity), wedding, memory.Date));
+            }
+            return;
+        }
         if (context.Photos is not null)
         {
             foreach ((EventIdentity weddingId, EventPhotoSet set) in context.Photos.ReadWeddingMemories())
@@ -99,6 +113,7 @@ internal sealed class GalleryMomentsMenu : IClickableMenu
     public override void receiveLeftClick(int x, int y, bool playSound = true)
     {
         (x, y) = ToLogical(x, y);
+        if (ToggleBounds.Contains(x, y)) { ToggleView(); return; }
         if (upperRightCloseButton?.bounds.Contains(x, y) == true)
         {
             SaveState();
@@ -159,6 +174,11 @@ internal sealed class GalleryMomentsMenu : IClickableMenu
 
     public override void receiveGamePadButton(Buttons button)
     {
+        if (button == Buttons.Y || button == Buttons.A && currentlySnappedComponent?.myID == ViewToggleComponentId)
+        {
+            ToggleView();
+            return;
+        }
         if (button == Buttons.B)
         {
             Return();
@@ -172,8 +192,21 @@ internal sealed class GalleryMomentsMenu : IClickableMenu
         base.receiveGamePadButton(button);
     }
 
+    internal bool ToggleFocused => currentlySnappedComponent?.myID == ViewToggleComponentId;
+
+    internal void ToggleView()
+    {
+        state.ChronicleView = !state.ChronicleView;
+        currentPage = 0;
+        RebuildItems();
+        BuildComponents();
+        Focus(ViewToggleComponentId);
+        Game1.playSound("shwip");
+    }
+
     private void Activate(int id)
     {
+        if (id == ViewToggleComponentId) { ToggleView(); return; }
         if (id >= GalleryBookChrome.RibbonTabBaseId && id < GalleryBookChrome.RibbonTabBaseId + GallerySpreadLayout.RibbonTabCount)
         {
             SaveState();
@@ -234,6 +267,12 @@ internal sealed class GalleryMomentsMenu : IClickableMenu
         int first = GalleryPagination.FirstIndex(currentPage, items.Count, PageSize);
         int vis = GalleryPagination.VisibleCount(currentPage, items.Count, PageSize);
 
+        if (id == ViewToggleComponentId)
+        {
+            if (direction == 2) Focus(vis == 0 ? DefaultEmptyFocusId : CardComponentBase + (first + (vis > 4 ? 4 : 0)) * 2);
+            return;
+        }
+        if (vis == 0 && direction == 0) { Focus(ViewToggleComponentId); return; }
         if (id >= GalleryBookChrome.RibbonTabBaseId && id < GalleryBookChrome.RibbonTabBaseId + GallerySpreadLayout.RibbonTabCount)
         {
             int tab = id - GalleryBookChrome.RibbonTabBaseId;
@@ -284,7 +323,8 @@ internal sealed class GalleryMomentsMenu : IClickableMenu
             }
             else if (direction == 0)
             {
-                if (SlotOrNone(col, row - 1) is >= 0 and var nextUp)
+                if (row == 0) Focus(ViewToggleComponentId);
+                else if (SlotOrNone(col, row - 1) is >= 0 and var nextUp)
                     Focus(CardComponentBase + (first + nextUp) * 2);
             }
             else if (direction == 2)
@@ -321,6 +361,17 @@ internal sealed class GalleryMomentsMenu : IClickableMenu
         GalleryBookChrome.DrawRibbonTabs(b, GalleryBookTab.Moments, focusedId, showFocus, new Point(mouseX, mouseY), i18n, out string? tooltip);
         GalleryBookChrome.DrawSpreadTitle(b, i18n.Get("tab.moments"), menuScale, drawOffsetX, drawOffsetY);
 
+        bool toggleHot = ToggleBounds.Contains(mouseX, mouseY) || showFocus && focusedId == ViewToggleComponentId;
+        GalleryUiSkin.DrawWoodButton(b, ToggleBounds, i18n.Get(state.ChronicleView ? "moments.mode-chronicle" : "moments.mode-favorites"),
+            toggleHot ? UiButtonState.Hover : UiButtonState.Normal);
+        if (toggleHot)
+        {
+            GalleryUiSkin.DrawFocusCorners(b, ToggleBounds, 8);
+            tooltip = i18n.Get("moments.mode-tooltip");
+        }
+        if (state.ChronicleView)
+            GalleryDrawing.DrawLeftFitted(b, i18n.Get("chronicle.header-summary", new { count = items.Count }),
+                GalleryBookChrome.ToRect(GallerySpreadLayout.MomentsHeaderNoteBounds), GallerySpreadDrawing.Ink);
         if (items.Count == 0)
         {
             DrawEmptyState(b);
@@ -361,10 +412,10 @@ internal sealed class GalleryMomentsMenu : IClickableMenu
         Rectangle leftPhoto = new(268, 280, 265, 149);
         Rectangle leftText = new(168, 456, 468, 56);
         Rectangle rightBox = new(900, 260, 580, 260);
-        GalleryBookChrome.DrawLockedStoryEnvelope(b, leftPhoto, i18n.Get("tab.moments"), i18n.Get("favorite.add"));
+        GalleryBookChrome.DrawLockedStoryEnvelope(b, leftPhoto, i18n.Get("tab.moments"), i18n.Get(state.ChronicleView ? "moments.mode-chronicle" : "favorite.add"));
         GalleryUiSkin.DrawCardFrame(b, leftPhoto, false);
-        GalleryDrawing.DrawCentered(b, i18n.Get("moments.empty-title"), leftText, GallerySpreadDrawing.Ink);
-        string hint = GalleryDrawing.ParseTextSafe(i18n.Get("moments.empty-hint"), Game1.smallFont, rightBox.Width - 40);
+        GalleryDrawing.DrawCentered(b, i18n.Get(state.ChronicleView ? "moments.chronicle-empty-title" : "moments.empty-title"), leftText, GallerySpreadDrawing.Ink);
+        string hint = GalleryDrawing.ParseTextSafe(i18n.Get(state.ChronicleView ? "moments.chronicle-empty-hint" : "moments.empty-hint"), Game1.smallFont, rightBox.Width - 40);
         GalleryDrawing.DrawCentered(b, hint, rightBox, GallerySpreadDrawing.Ink);
     }
 
@@ -441,8 +492,12 @@ internal sealed class GalleryMomentsMenu : IClickableMenu
             GalleryUiSkin.DrawTitlePlaque(b, new Rectangle(photo.X - 8, photo.Y - 48, photo.Width + 16, 30), plaqueTitle, hot);
 
             Point pillAt = new(photo.X + 8, photo.Y + 8);
-            EncounterClue clue = context.EventClue(entry);
-            if (clue == EncounterClue.AvailableToday)
+            if (state.ChronicleView)
+            {
+                string label = item.Date is { } date ? context.FormatChronicleDate("chronicle.card-date", date) : i18n.Get("chronicle.early-memory");
+                GalleryUiSkin.DrawPill(b, pillAt, 26, label, UiPill.Amber, maxWidth: 230);
+            }
+            else if (context.EventClue(entry) == EncounterClue.AvailableToday)
                 GalleryUiSkin.DrawPill(b, pillAt, 26, i18n.Get("clue.available-today"), UiPill.Amber, maxWidth: 180);
             else if (parallel)
                 GalleryUiSkin.DrawPill(b, pillAt, 26, i18n.Get("pill.parallel"), UiPill.Amber, UiBadge.Branch, maxWidth: 180);
@@ -451,7 +506,8 @@ internal sealed class GalleryMomentsMenu : IClickableMenu
             else if (!seen)
                 GalleryUiSkin.DrawPill(b, pillAt, 26, i18n.Get("pill.unseen"), UiPill.Wood, maxWidth: 180);
 
-            GalleryUiSkin.DrawFavoriteRibbon(b, photo);
+            if (!state.ChronicleView || context.IsFavorite(item.Identity))
+                GalleryUiSkin.DrawFavoriteRibbon(b, photo);
         }
 
         if (hot)
@@ -523,7 +579,7 @@ internal sealed class GalleryMomentsMenu : IClickableMenu
         int first = GalleryPagination.FirstIndex(currentPage, items.Count, PageSize);
         int visible = GalleryPagination.VisibleCount(currentPage, items.Count, PageSize);
 
-        allClickableComponents = [];
+        allClickableComponents = [new ClickableComponent(ToScreen(ToggleBounds), "moment-view") { myID = ViewToggleComponentId }];
         GalleryBookChrome.AddRibbonTabComponents(allClickableComponents, ToScreen, GalleryBookChrome.PrevPageComponentId,
             upNeighborId: visible > 0 ? LowestIn(0, first, visible) : -1);
         foreach (ClickableComponent ribbon in allClickableComponents.Where(c => c.myID >= GalleryBookChrome.RibbonTabBaseId && c.myID < GalleryBookChrome.RibbonTabBaseId + GallerySpreadLayout.RibbonTabCount))

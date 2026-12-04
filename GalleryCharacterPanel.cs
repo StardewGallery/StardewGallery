@@ -20,6 +20,8 @@ internal sealed class GalleryCharacterPanel(
 
     private readonly ScenicWeatherParticles weatherParticles = new();
 
+    internal string Variant { get; set; } = ScenicWindowRules.Nature;
+
     internal void Prepare() => appearance.Prepare(character.Name, CharacterVisual.Sprite);
 
     internal void DrawPhoto(SpriteBatch b, float menuScale, int drawOffsetX, int drawOffsetY)
@@ -57,7 +59,7 @@ internal sealed class GalleryCharacterPanel(
             batchOpen = true;
 
             if (scenicRenderer is not null)
-                scenicRenderer.Draw(b, layout, season, timeOfDay, weather);
+                scenicRenderer.Draw(b, layout, season, timeOfDay, weather, Variant);
             else if (Game1.staminaRect is { } rect)
                 b.Draw(rect, new Rectangle(layout.StageX, layout.StageY, layout.StageWidth, layout.StageHeight),
                     ScenicBackdropRenderer.FallbackColor(season, phase));

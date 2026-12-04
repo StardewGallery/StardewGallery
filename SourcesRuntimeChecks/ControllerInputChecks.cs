@@ -123,7 +123,7 @@ internal static class ControllerInputChecks
         Press(menu, Buttons.A); menu.receiveGamePadButton(Buttons.B);
         Check(Get(state, "FilterPicker") is null, snappy, "B still returns from picker to filters");
         menu.receiveGamePadButton(Buttons.RightShoulder);
-        Check(menu.currentlySnappedComponent.myID == 105, snappy, "shoulder navigation still reaches the final filter row");
+        Check(menu.currentlySnappedComponent.myID == 106, snappy, "shoulder navigation still reaches the final filter row");
         menu.applyMovementKey(1);
         Check(Equals(Get(Get(menu, "draft")!, "EncounterOnly"), true) && Get(state, "FilterPicker") is null,
             snappy, "right directional input adjusts encounter filter inline without opening a picker");
@@ -135,7 +135,7 @@ internal static class ControllerInputChecks
         // Game1.CheckGamepadMode repopulates components by reflection when input switches to a controller.
         int components = menu.allClickableComponents.Count;
         menu.populateClickableComponentList();
-        Check(menu.allClickableComponents.Count == components && menu.allClickableComponents.Any(component => component.myID == 105),
+        Check(menu.allClickableComponents.Count == components && menu.allClickableComponents.Any(component => component.myID == 106),
             snappy, "switching to a controller keeps the filter page's own rows");
         Game1.options.menuButton = [new InputButton(Keys.E)];
         int before = backs; Press(menu, Buttons.Y);

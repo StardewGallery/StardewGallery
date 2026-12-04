@@ -4,6 +4,10 @@ internal static class StoryReplayChecks
 {
     internal static void Run()
     {
+        string[] backups = ["a", "b", "c", "c", "a", " "];
+        Check(ReplayBackupRetention.Retain(null).Count == 0 && ReplayBackupRetention.Discard(null).Count == 0, "empty backup input");
+        Check(ReplayBackupRetention.Retain(backups).SequenceEqual(new[] { "c", "b" }), "retain distinct newest backups");
+        Check(ReplayBackupRetention.Discard(backups).SequenceEqual(new[] { "a" }), "discard each stale backup once");
         foreach (StoryKind kind in Enum.GetValues<StoryKind>())
         {
             Check(!ReplayAccessPolicy.Evaluate(kind, true, true, true, protectionReady: false).Allowed, "protection required");

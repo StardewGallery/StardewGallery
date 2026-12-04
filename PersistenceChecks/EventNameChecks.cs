@@ -5,6 +5,7 @@ internal static class EventNameChecks
     internal static void Run(string root)
     {
         string directory = Path.Combine(root, "names-" + Guid.NewGuid().ToString("N"));
+        CheckMemory(directory);
         List<string> warnings = [];
         var store = new EventNameStore(directory, warnings.Add);
         var town = new EventIdentity("Data/Events/Town", "same-id");
@@ -62,5 +63,20 @@ internal static class EventNameChecks
             "without a usable backup a damaged file stays read-only and untouched");
         Console.WriteLine("Event name persistence checks passed.");
     }
+    private static void CheckMemory(string directory)
+    {
+        var fs = new InMemoryStorageFileSystem();
+        EventNameStore Open() => new(directory, _ => { }, fs);
+        EventIdentity id = new("Data/Events/Town", "memory");
+        string path = Path.Combine(directory, "event-names.json");
+        Check(Open().Set(id, "first") && Open().Get(id) == "first", "in-memory name round trip");
+        Check(Open().Set(id, "second"), "in-memory replacement");
+        fs.OverwriteRaw(path, "broken"u8.ToArray());
+        Check(Open().Get(id) == "first", "in-memory backup recovery");
+        foreach (string backup in fs.EnumerateFiles(Path.Combine(directory, "archive"), "*.json"))
+            fs.DeleteFile(backup);
+        Check(!Open().Set(id, "overwrite") && fs.ReadAllText(path) == "broken", "damaged in-memory file stays intact");
+    }
+
     private static void Check(bool value, string label) { if (!value) throw new InvalidOperationException(label); }
 }

@@ -74,6 +74,58 @@ internal static class ScenicWindowRules
 
     internal static IReadOnlyList<string> AllAssetPaths { get; } = BuildAllAssetPaths();
 
+    internal const string Nature = "builtin:A";
+    internal const string Festival = "builtin:B";
+    internal static readonly string[] Modes = ["SmartAffinity", "Random", "NatureOnly", "FestivalOnly", "CustomOnly"];
+    internal static string NormalizeMode(string? value) =>
+        Modes.FirstOrDefault(mode => mode.Equals(value?.Trim(), StringComparison.OrdinalIgnoreCase)) ?? Modes[0];
+
+    internal static IReadOnlyList<string> SuiteAAssetPaths => AllAssetPaths;
+    internal static IReadOnlyList<string> SuiteBAssetPaths { get; } = AllAssetPaths.Select(path => path.Insert(path.LastIndexOf('-'), "-B")).ToArray();
+    internal static IReadOnlyList<string> AllBuiltInAssetPaths { get; } = AllAssetPaths.Concat(SuiteBAssetPaths).ToArray();
+
+    private static readonly HashSet<string> NatureNames = new("Abigail Sebastian Maru Robin Demetrius Linus Leah Wizard Leo Krobus Dwarf Marnie Jas Shane".Split(' '), StringComparer.OrdinalIgnoreCase);
+    private static readonly HashSet<string> FestivalNames = new("Haley Alex Sam Emily Penny Harvey Pierre Caroline Gus Clint Evelyn George Lewis Pam Jodi Kent Vincent Sandy".Split(' '), StringComparer.OrdinalIgnoreCase);
+
+    internal static string SelectVariant(string name, string season, int seed, string mode, IReadOnlyList<string> pool,
+        IReadOnlyList<string> preferred, string? preview, string? pin)
+    {
+        foreach (string? candidate in new[] { preview, pin })
+            if (candidate != null && pool.FirstOrDefault(id => id.Equals(candidate, StringComparison.OrdinalIgnoreCase)) is string found)
+                return found;
+        if (mode == "NatureOnly") return Nature;
+        if (mode == "FestivalOnly") return Festival;
+        name = name.Trim();
+        season = NormalizeSeasonCapitalized(season);
+        uint hash = 2166136261;
+        foreach (byte value in System.Text.Encoding.UTF8.GetBytes(FormattableString.Invariant($"{name}\0{season}\0{seed}")))
+            hash = unchecked((hash ^ value) * 16777619);
+        string[] candidates = pool.ToArray();
+        if (mode == "CustomOnly" && candidates.Length > 2)
+            candidates = candidates.Skip(2).ToArray();
+        else if (mode != "Random")
+        {
+            List<string> affinity = new(preferred);
+            string? suite = NatureNames.Contains(name) ? Nature : FestivalNames.Contains(name) ? Festival : null;
+            if (name.Equals("Willy", StringComparison.OrdinalIgnoreCase) || name.Equals("Elliott", StringComparison.OrdinalIgnoreCase))
+                suite = season == "Summer" ? Nature : season == "Winter" ? Festival : null;
+            if (suite != null) affinity.Add(suite);
+            if (affinity.Count > 0)
+            {
+                var others = candidates.Except(affinity, StringComparer.OrdinalIgnoreCase).ToArray();
+                candidates = hash % 4 != 0 || others.Length == 0 ? affinity.ToArray() : others;
+                hash >>= 2;
+            }
+        }
+        return candidates[hash % candidates.Length];
+    }
+
+    internal static string ResolveAssetPath(string? season, int timeOfDay, string variant)
+    {
+        string path = ResolveAssetPath(season, timeOfDay);
+        return variant == Festival ? path.Insert(path.LastIndexOf('-'), "-B") : path;
+    }
+
     private static string[] BuildAllAssetPaths()
     {
         List<string> paths = new(12);
