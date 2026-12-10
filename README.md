@@ -78,6 +78,8 @@ Flip through a leather-bound story journal, inspect plain-language conditions, e
 2. 下载并解压压缩包，将 `StardewGallery` 文件夹放入游戏的 `Mods` 目录。
 3. 通过 SMAPI 启动游戏。
 
+从旧标识升级时，请在原模组目录覆盖安装，保留 `config.json`、`event-photos/` 和 `user-data/`。SMAPI 按模组标识保存「一键解锁」设置，原先开启的玩家需在对应存档中重新开启一次。依赖画廊的模组和内容包应把依赖标识更新为 `Ayulog.StardewGallery`，景窗补丁目标更新为 `Mods/Ayulog.StardewGallery/BackdropsManifest`。
+
 **可选依赖：**
 - **Generic Mod Config Menu (GMCM)**：安装后可在游戏设置菜单中直接配置打开画廊键、倍速键、截图键、暂停观景键、立绘对比键（默认 `V`）、展示后台控制事件、静默自动留念、每日清晨偶遇轻提示、原版社交页偶遇角标、普通事件回放、对话自动推进、回档风险提示与调试诊断。可设置景窗轮换模式（`ScenicRotationMode`，支持角色亲和、每日随机、自然、节庆、自定义），并可开关回放选项好感变化提示（`ShowChoiceFriendshipHints`）。未安装时也可直接编辑模组目录下的 `config.json`。
 - **角色美化框架**：无需为了画廊专门安装任何美化前置。已安装 Portraiture、DDFC、HD Portraits 或 Scale Up 时画廊会自动按只读方式适配；加载异常时会自动回退到普通肖像或默认占位图标。
@@ -181,6 +183,8 @@ Discoverable entries are organized into four roles (pure movement transitions an
 1. Install **Stardew Valley 1.6.15+** and **SMAPI 4.5.2+**.
 2. Extract the archive and place the `StardewGallery` folder into your `Mods` directory.
 3. Launch the game through SMAPI.
+
+When upgrading from the previous mod ID, update the existing mod folder and keep `config.json`, `event-photos/` and `user-data/`. SMAPI stores the Unlock All setting per mod ID, so re-enable it once in each save where you used it. Mods and content packs that depend on the gallery should use `Ayulog.StardewGallery` as the dependency ID and target `Mods/Ayulog.StardewGallery/BackdropsManifest` for backdrop patches.
 
 **Optional Mods:**
 - **Generic Mod Config Menu (GMCM)**: Configure gallery, speed, screenshot, scenic-pause, and portrait-compare (`V` by default) keybinds, show background controller events, silent auto-memento, morning encounter hints, vanilla Social tab clue badges, ordinary event replay, dialogue auto-advance (`2x / 4x`), rollback warnings, and debug diagnostics in-game. Choose affinity, daily random, nature, festival or custom scenery with `ScenicRotationMode`. Toggle replay choice friendship hints with `ShowChoiceFriendshipHints`. Without GMCM, edit `config.json` directly.

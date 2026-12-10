@@ -15,7 +15,7 @@
 
 ### 更新说明
 
-保留 `config.json`、`event-photos/` 和 `user-data/`。12 种语言保持各 685 个翻译键，未修改玩家数据格式与模组兼容标识（`UniqueID: Ayulog.StardewGallery`）。
+保留 `config.json`、`event-photos/` 和 `user-data/`。12 种语言保持各 685 个翻译键，玩家数据格式保持兼容。迁移版的模组标识为 `Ayulog.StardewGallery`，升级步骤见 [README](../README.md#安装与可选配置)。
 
 ## English
 
@@ -30,4 +30,4 @@
 
 ### Updating
 
-Preserve `config.json`, `event-photos/`, and `user-data/`. All 12 locales retain 685 keys, with unchanged player data formats and `UniqueID` (`Ayulog.StardewGallery`).
+Preserve `config.json`, `event-photos/`, and `user-data/`. All 12 locales retain 685 keys, and player data formats stay compatible. The migrated build uses `Ayulog.StardewGallery`. See [installation instructions](../README.md#installation--optional-dependencies) when upgrading.
