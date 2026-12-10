@@ -4,13 +4,13 @@
 
 *宣传插画由 AI 生成 / Promotional artwork generated with AI*
 
-> **最新版本 2.13.0** · 手账、剧情编年史与四季双套景窗。[版本说明](docs/RELEASE_2.13.0_NOTES.md)
+> **最新版本 2.13.1** · 审计安全修复、性能与验证加固。[版本说明](docs/RELEASE_2.13.1_NOTES.md)
 >
-> **Latest release 2.13.0** · Keepsake journal, story chronicle and dual seasonal backdrops. [Release notes](docs/RELEASE_2.13.0_NOTES.md)
+> **Latest release 2.13.1** · Audit safety fixes, detail-page performance and verification hardening. [Release notes](docs/RELEASE_2.13.1_NOTES.md)
 
 Copyright (C) 2026 Ayulog. Licensed under the GNU General Public License v3.0.
 
-[中文说明](#中文) · [English](#english) · [下载 / Download 2.13.0](https://github.com/StardewGallery/StardewGallery/releases/tag/v2.13.0) · [更新日志 / Changelog](CHANGELOG.md)
+[中文说明](#中文) · [English](#english) · [下载 / Download 2.13.1](https://github.com/StardewGallery/StardewGallery/releases/tag/v2.13.1) · [更新日志 / Changelog](CHANGELOG.md)
 
 ---
 
@@ -125,7 +125,7 @@ dotnet run --project Checks/StardewGallery.Checks.csproj -c Release
 dotnet run --project PersistenceChecks/StardewGallery.PersistenceChecks.csproj -c Release
 ```
 
-Windows 上可用一条命令依次运行构建、两套检查、SMAPI 运行时检查和打包：`pwsh tools/Verify-Local.ps1 -GamePath "<游戏目录>"`。2.13.0 的验证与升级说明见 [2.13.0 版本说明](docs/RELEASE_2.13.0_NOTES.md)。
+Windows 上可用一条命令依次运行构建、两套检查、SMAPI 运行时检查和打包：`pwsh tools/Verify-Local.ps1 -GamePath "<游戏目录>"`。2.13.1 的验证与升级说明见 [2.13.1 版本说明](docs/RELEASE_2.13.1_NOTES.md)。
 
 ### 许可证
 
@@ -229,7 +229,7 @@ dotnet run --project Checks/StardewGallery.Checks.csproj -c Release
 dotnet run --project PersistenceChecks/StardewGallery.PersistenceChecks.csproj -c Release
 ```
 
-On Windows, one command runs the build, both check suites, SMAPI runtime checks, and packaging: `pwsh tools/Verify-Local.ps1 -GamePath "<game folder>"`. For 2.13.0 details and update notes, see the [2.13.0 Release Notes](docs/RELEASE_2.13.0_NOTES.md).
+On Windows, one command runs the build, both check suites, SMAPI runtime checks, and packaging: `pwsh tools/Verify-Local.ps1 -GamePath "<game folder>"`. For 2.13.1 details and update notes, see the [2.13.1 Release Notes](docs/RELEASE_2.13.1_NOTES.md).
 
 ### License
 

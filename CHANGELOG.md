@@ -1,5 +1,13 @@
 # Changelog / 更新日志
 
+## 2.13.1 - 2026-12-10 - Audit Fixes & Verification Hardening / 审计修复与验证加固
+
+- **回放恢复安全与纯只读条件探针 / Replay Restore Safety & Read-Only Variant Probing**：修复异常退出或启动失败时若回放事件仍挂在地点上恢复流程可能提前解除存档保护的问题，进入恢复即在保护生效期间主动退出并清理残留事件，恢复门禁严格等待无活动及残留事件（超时仍升级回滚）。同 ID 剧情变体筛选彻底移除对原生 `location.checkEventPrecondition` 的调用，全面改为纯只读条件求值（含白名单内只读 GSQ），避免第三方覆写条件委托在浏览画廊时被执行。 / Hardened replay restoration so an attached replay event is proactively exited under active protection, other-map residue is detached, and restoration never finishes or disarms save guards while any event remains active or attached. Replaced `location.checkEventPrecondition` during same-ID variant selection with the pure read-only condition evaluator (including whitelisted read-only GSQ) so third-party precondition overrides can never execute while browsing the gallery.
+- **八音盒、详情页性能与编年史重试 / Jukebox, Detail Performance & Chronicle Retry**：停止八音盒试听改为仅清理本次试听曲目本身（且仅当试听前未拥有），不再误删试听期间正常解锁的其他歌曲；详情页回放权限检查改为复用当前会话目录快照并短路已看/已解锁条目，消除每帧重建全事件索引；编年史观察器区分写入状态，单次瞬态 I/O 失败后保留首次观看日期并按退避策略自动重试。 / Scoped jukebox `songsHeard` cleanup strictly to the previewed cue (when not previously heard) so concurrently unlocked tracks are preserved; reused the session catalog snapshot in detail-page replay access checks to stop per-frame event index rebuilds; preserved the first-observed date and added bounded retry after transient chronicle write failures.
+- **发布打包与本地验证加固 / Packaging & Local Verification Hardening**：`tools/Package-Release.ps1` 新增主程序集 `EntryDll` 存在非空及 `UniqueID` / `EntryDll` 一致性校验；`tools/Verify-Local.ps1` 补齐 `--stage2`、`--stage3`、`--stage4` 三组运行时回归，覆盖全部 13 组 SMAPI 运行时检查。 / `tools/Package-Release.ps1` now verifies `UniqueID`, `EntryDll`, and a non-empty entry DLL in the build archive, and `tools/Verify-Local.ps1` now runs all 13 SMAPI runtime check modes including `--stage2`, `--stage3`, and `--stage4`.
+
+详见 [2.13.1 版本说明](docs/RELEASE_2.13.1_NOTES.md)。 / See the [2.13.1 Release Notes](docs/RELEASE_2.13.1_NOTES.md) for details.
+
 ## 2.13.0 - 2026-12-04 - Native Keepsake Journal & Dual Scenic Horizons / 原生手账深化与双套四季景窗
 
 手账八音盒支持试听并查找同曲目剧情。时光编年史记录自然触发的剧情日期。当初选择墨水印章显示已探索的分支，好感提示可在 GMCM 中开关。纪念照片可导出为 1200×896 拍立得手账卡片，配红皮包角与火漆章，保存在 `event-photos/exports/`。

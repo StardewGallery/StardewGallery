@@ -538,8 +538,10 @@ Check(!ReplayLifecycleRules.CanFinishRestore(true, true, false, 10));
 Check(!ReplayLifecycleRules.CanFinishRestore(true, false, true, 10));
 Check(!ReplayLifecycleRules.CanFinishRestore(true, false, false, 1));
 Check(ReplayLifecycleRules.CanFinishRestore(true, false, false, 2));
+Check(!ReplayLifecycleRules.CanFinishRestore(true, false, false, 10, eventActive: true));
 Check(!ReplayLifecycleRules.CanApplyRestore(true, false));
 Check(!ReplayLifecycleRules.CanApplyRestore(false, true));
+Check(!ReplayLifecycleRules.CanApplyRestore(false, false, eventActive: true));
 Check(ReplayLifecycleRules.CanApplyRestore(false, false));
 Check(ReplayLifecycleRules.NextSpeed(1) == 2);
 Check(ReplayLifecycleRules.NextSpeed(2) == 4);
@@ -1186,28 +1188,49 @@ Check(aliasParser.ParseSegment("x TestLetter true") is LegacySendMailCondition {
 Check(aliasParser.ParseSegment("x TestLetter banana") is OpaqueCondition { Kind: OpaqueConditionKind.MalformedKnown }, "audit: SendMail invalid bool");
 Check(aliasParser.ParseSegment("Gender FEMALE") is GenderCondition, "audit: valid gender");
 NativePreconditionProbe nativeProbe = new(key => key.Split('/', StringSplitOptions.RemoveEmptyEntries), FakeSplitArgs);
-int readOnlyNativeCalls = 0;
-string? NativeCatalogCheck(string key) { readOnlyNativeCalls++; return "matched"; }
-Check(nativeProbe.Check("TEST/Season spring/!Time 600 1200", NativeCatalogCheck).Status == NativePreconditionProbeStatus.Matched
-    && readOnlyNativeCalls == 1, "2.0.4 safe vanilla calls native exactly once");
-Check(nativeProbe.Check("TEST", NativeCatalogCheck).Status == NativePreconditionProbeStatus.Matched
-    && readOnlyNativeCalls == 2, "2.0.4 key without preconditions may call native");
+int probeContextCalls = 0;
+ConditionEvaluationContext EmptyProbeContext() => new(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+ConditionEvaluationContext ProbeContext(ConditionSet _)
+{
+    probeContextCalls++;
+    return EmptyProbeContext() with
+    {
+        Season = "spring",
+        Time = 1400,
+        Weather = "Sun",
+        IsRaining = false
+    };
+}
+Check(nativeProbe.Evaluate("TEST/Season spring/!Time 600 1200", ProbeContext).Status == NativePreconditionProbeStatus.Matched
+    && probeContextCalls == 1, "2.13.1 pure read-only probe matches safe legacy preconditions");
+Check(nativeProbe.Evaluate("TEST", ProbeContext).Status == NativePreconditionProbeStatus.Matched
+    && probeContextCalls == 1, "2.13.1 key without preconditions matches without reading state");
+Check(nativeProbe.Evaluate("TEST/Season winter", ProbeContext).Status == NativePreconditionProbeStatus.NotMatched,
+    "2.13.1 pure read-only probe detects unmet legacy precondition");
+Check(nativeProbe.Evaluate("TEST/GameStateQuery SEASON spring", ProbeContext).Status == NativePreconditionProbeStatus.Matched
+    && nativeProbe.Evaluate("TEST/GameStateQuery SEASON winter", ProbeContext).Status == NativePreconditionProbeStatus.NotMatched,
+    "2.13.1 pure read-only probe evaluates whitelisted safe GSQ without native dispatch");
+Check(nativeProbe.Evaluate("TEST/Season winter/Random 0.5", ProbeContext).Status == NativePreconditionProbeStatus.NotMatched,
+    "2.13.1 definite false clause rejects candidate without evaluating random");
 foreach (string key in new[]
 {
     "TEST/Random 0.5", "TEST/!r 0.5", "TEST/SendMail TestLetter", "TEST/x TestLetter true",
-    "TEST/GameStateQuery WEATHER Here Sun", "TEST/SomeMod.Custom foo", "TEST/Time bad", "TEST/!"
+    "TEST/GameStateQuery RANDOM 0.5", "TEST/GameStateQuery SomeMod.Custom foo",
+    "TEST/SomeMod.Custom foo", "TEST/Time bad", "TEST/!"
 })
 {
-    int before = readOnlyNativeCalls;
-    Check(nativeProbe.Check(key, NativeCatalogCheck).Status == NativePreconditionProbeStatus.NotSafelyEvaluated,
-        "2.0.4 unsafe probe blocked: " + key);
-    Check(readOnlyNativeCalls == before, "2.0.4 unsafe callback count zero: " + key);
+    Check(nativeProbe.Evaluate(key, ProbeContext).Status == NativePreconditionProbeStatus.NotSafelyEvaluated,
+        "2.13.1 unsafe or unknown precondition stays NotSafelyEvaluated: " + key);
 }
-Check(nativeProbe.Check("TEST/Season spring", _ => throw new InvalidOperationException("native failure")).Status
-    == NativePreconditionProbeStatus.Error, "2.0.4 native throw maps to error");
-foreach (string? nativeResult in new string?[] { null, "", "-1" })
-    Check(nativeProbe.Check("TEST/Season spring", _ => nativeResult).Status == NativePreconditionProbeStatus.NotMatched,
-        "2.0.4 native false mapping");
+int beforeMalformed = probeContextCalls;
+Check(nativeProbe.Evaluate("TEST/!", ProbeContext).Status == NativePreconditionProbeStatus.NotSafelyEvaluated
+    && probeContextCalls == beforeMalformed, "2.13.1 malformed syntax short-circuits before context capture");
+Check(nativeProbe.Evaluate("TEST/Season spring", _ => throw new InvalidOperationException("state read failure")).Status
+    == NativePreconditionProbeStatus.Error, "2.13.1 state read throw maps to error");
+Check(nativeProbe.Evaluate("TEST/Season spring", _ => EmptyProbeContext() with
+{
+    Details = new ConditionReadState { Errors = new HashSet<string>(StringComparer.Ordinal) { "Season spring" } }
+}).Status == NativePreconditionProbeStatus.Error, "2.13.1 captured condition read error maps to error");
 string[] localeFiles = Directory.GetFiles(i18nDirectory, "*.json");
 Check(localeFiles.Length == 12, "all 12 official locale files present");
 var placeholderPattern = new System.Text.RegularExpressions.Regex(@"\{\{\s*(\w+)\s*\}\}");

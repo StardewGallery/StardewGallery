@@ -103,6 +103,7 @@ internal static class Stage4RuntimeChecks
 
             VerifyChronicleObserver(player);
             VerifyJukeboxAudio(player);
+            VerifyDetailReplayAccessAvoidsCatalogRebuild(player);
             VerifyStandingIdleSprite();
             VerifyHomeKeyboardNavigationWithoutGamepad();
             VerifySocialPageShortcutAndSeamlessReturn();
@@ -141,7 +142,33 @@ internal static class Stage4RuntimeChecks
         Call(observer, "Update", player, false);
         Check(Call(store, "TryGet", "chronicle-replay") is null && Call(store, "TryGet", "chronicle-restore") is null,
             "replay and restore tick never create memories");
-        foreach (string id in new[] { "chronicle-natural", "chronicle-replay", "chronicle-restore" }) player.eventsSeen.Remove(id);
+
+        // P2 regression: a single transient IO failure must preserve the first-observed date and retry on recovery.
+        object innerFs = New("InMemoryStorageFileSystem");
+        object flakyFs = typeof(DispatchProxy).GetMethods()
+            .Single(m => m.Name == "Create" && m.IsGenericMethodDefinition && m.GetParameters().Length == 0)
+            .MakeGenericMethod(Type("IStorageFileSystem"), typeof(FlakyStorageProxy))
+            .Invoke(null, null)!;
+        var flakyProbe = (FlakyStorageProxy)flakyFs;
+        flakyProbe.Inner = innerFs;
+        flakyProbe.FailNextWrites = 1;
+        var retryObserver = New("StoryChronicleObserver", "chronicle-retry-test", (Action<string>)(_ => { }), flakyFs);
+        Call(retryObserver, "OnSaveLoaded", player);
+        var retryStore = Get(retryObserver, "Store")!;
+        Game1.year = 2;
+        Game1.dayOfMonth = 12;
+        player.eventsSeen.Add("chronicle-transient");
+        Call(retryObserver, "Update", player, false);
+        Check(Call(retryStore, "TryGet", "chronicle-transient") is null, "transient IO error leaves chronicle unwritten");
+        Game1.dayOfMonth = 15;
+        Call(retryObserver, "Update", player, true);
+        Call(retryObserver, "Update", player, false);
+        Call(retryObserver, "Update", player, false);
+        object retried = Call(retryStore, "TryGet", "chronicle-transient")!;
+        Check(retried is not null && Equals(Get(retried, "Year"), 2) && Equals(Get(retried, "DayOfMonth"), 12),
+            "retry after transient IO error and replay preserves original first-seen date");
+
+        foreach (string id in new[] { "chronicle-natural", "chronicle-replay", "chronicle-restore", "chronicle-transient" }) player.eventsSeen.Remove(id);
     }
 
     private static void VerifyJukeboxAudio(Farmer player)
@@ -166,18 +193,33 @@ internal static class Stage4RuntimeChecks
             Game1.currentSong = null;
             Game1.musicPlayerVolume = 0f;
             Game1.options.musicVolumeLevel = 0.65f;
+            previewProbe.CueName = "musicboxsong_actual";
             ((FakeProxy)(object)bank).Values["GetCue"] = preview;
+            player.songsHeard.Add("preexisting-song");
+            player.songsHeard.Add("already-heard-cue");
             Check(Equals(Call(controller, "Toggle", identity, "musicboxsong"), true) && previewProbe.Playing
                 && volumeProbe.Volume == 0.65f, "silent room previews at the player's music volume");
             Game1.options.musicVolumeLevel = 0f;
             Call(controller, "UpdateTick", identity);
             Check(volumeProbe.Volume == 0f, "preview respects muted player settings");
-            player.songsHeard.Add("test-preview");
+            player.songsHeard.Add("musicboxsong");
+            player.songsHeard.Add("musicboxsong_actual");
+            player.songsHeard.Add("concurrent-unlocked-song");
             previewProbe.Playing = false;
             Call(controller, "UpdateTick", identity);
-            Check(volumeProbe.Volume == 0f && !player.songsHeard.Contains("test-preview") && previewProbe.Stops == 1,
-                "natural completion restores silence and the original heard-song set");
+            Check(volumeProbe.Volume == 0f && !player.songsHeard.Contains("musicboxsong")
+                && !player.songsHeard.Contains("musicboxsong_actual")
+                && player.songsHeard.Contains("concurrent-unlocked-song")
+                && player.songsHeard.Contains("preexisting-song") && previewProbe.Stops == 1,
+                "natural completion removes only the previewed cue while keeping concurrently unlocked and pre-existing songs");
 
+            previewProbe.CueName = "already-heard-cue";
+            Call(controller, "Toggle", identity, "already-heard-cue");
+            Call(controller, "StopAndRestore");
+            Check(player.songsHeard.Contains("already-heard-cue"),
+                "stopping a preview never removes a song the player had already heard before previewing");
+
+            previewProbe.CueName = "musicboxsong";
             Game1.currentSong = ambient;
             Game1.musicPlayerVolume = 0.35f;
             ambientProbe.Playing = true;
@@ -185,7 +227,7 @@ internal static class Stage4RuntimeChecks
             Check(ambientProbe.Paused && previewProbe.Playing, "independent preview pauses the ambient cue");
             Call(controller, "StopAndRestore");
             Call(controller, "StopAndRestore");
-            Check(ambientProbe.Playing && ambientProbe.Resumes == 1 && previewProbe.Stops == 2
+            Check(ambientProbe.Playing && ambientProbe.Resumes == 1 && previewProbe.Stops == 3
                 && volumeProbe.Volume == 0.35f, "repeated stop resumes the original cue and restores volume once");
             Game1.soundBank = null;
             Check(Equals(Call(controller, "Toggle", identity, "missing"), false) && ambientProbe.Playing,
@@ -194,11 +236,74 @@ internal static class Stage4RuntimeChecks
         finally
         {
             Call(controller, "StopAndRestore");
+            foreach (string id in new[] { "preexisting-song", "already-heard-cue", "musicboxsong", "musicboxsong_actual", "concurrent-unlocked-song" })
+                player.songsHeard.Remove(id);
             Game1.currentSong = oldSong;
             Game1.soundBank = oldBank;
             Game1.musicCategory = oldCategory;
             Game1.musicPlayerVolume = oldVolume;
             Game1.options.musicVolumeLevel = oldSetting;
+        }
+    }
+
+    /// <summary>P2 regression: detail-page ReplayAccess reuses the session catalog snapshot instead of calling catalog.Get().</summary>
+    private static void VerifyDetailReplayAccessAvoidsCatalogRebuild(Farmer player)
+    {
+        object seenPeer = MakeGalleryEvent("p-seen", "Town", "p-seen/f Abigail 500", "Abigail", 500);
+        object unseenPeer = MakeGalleryEvent("p-unseen", "Town", "p-unseen/f Abigail 500", "Abigail", 500);
+        player.eventsSeen.Add("p-seen");
+        try
+        {
+            Type galleryEventType = Type("GalleryEvent");
+            Array eventsArray = Array.CreateInstance(galleryEventType, 2);
+            eventsArray.SetValue(seenPeer, 0);
+            eventsArray.SetValue(unseenPeer, 1);
+            Array charsArray = Array.CreateInstance(Type("GalleryCharacter"), 0);
+            Array excludedArray = Array.CreateInstance(galleryEventType, 0);
+            object catalogSnapshot = New("GalleryCatalog", charsArray, eventsArray, excludedArray);
+            var parallelGroups = (IDictionary)Activator.CreateInstance(
+                typeof(Dictionary<,>).MakeGenericType(Type("EventIdentity"), typeof(string)))!;
+            parallelGroups.Add(Get(Get(seenPeer, "Resolved")!, "Identity")!, "group-1");
+            parallelGroups.Add(Get(Get(unseenPeer, "Resolved")!, "Identity")!, "group-1");
+            Set(catalogSnapshot, "ParallelGroups", parallelGroups);
+
+            int fallbackCalls = 0;
+            var eventParam = System.Linq.Expressions.Expression.Parameter(galleryEventType, "entry");
+            Func<bool> countFallback = () => { fallbackCalls++; return false; };
+            Delegate fallback = System.Linq.Expressions.Expression.Lambda(
+                typeof(Func<,>).MakeGenericType(galleryEventType, typeof(bool)),
+                System.Linq.Expressions.Expression.Invoke(System.Linq.Expressions.Expression.Constant(countFallback)),
+                eventParam).Compile();
+
+            IModHelper helper = DispatchProxy.Create<IModHelper, FakeProxy>();
+            IMonitor monitor = DispatchProxy.Create<IMonitor, FakeProxy>();
+            object coordinator = FormatterServices.GetUninitializedObject(Type("ReplayCoordinator"));
+            object replayService = New("ReplayService", helper, monitor, coordinator,
+                (Func<bool>)(() => true), (Func<bool>)(() => false), (Func<bool>)(() => false), (Func<bool>)(() => false), fallback);
+
+            object accessWithSnapshot = Call(replayService, "Access", unseenPeer, catalogSnapshot)!;
+            Check(fallbackCalls == 0 && Equals(Get(accessWithSnapshot, "ReasonKey"), "replay.no-save-file"),
+                "ReplayService.Access(entry, snapshot) resolves parallel branch unlock from the session snapshot without calling fallback");
+
+            object seenAccess = Call(replayService, "Access", seenPeer)!;
+            Check(fallbackCalls == 0 && Equals(Get(seenAccess, "ReasonKey"), "replay.no-save-file"),
+                "ReplayService.Access short-circuits parallel branch fallback for already-seen events");
+
+            object cache = FormatterServices.GetUninitializedObject(Type("GalleryCatalogCache"));
+            Set(cache, "candidatesForUpgradedTrailer", false);
+            Type inputsType = Type("GalleryCatalogCache").GetNestedType("CatalogInputs", Flags)!;
+            object dummyInputs = FormatterServices.GetUninitializedObject(inputsType);
+            object latestTuple = Activator.CreateInstance(typeof(ValueTuple<,>).MakeGenericType(inputsType, Type("GalleryCatalog")),
+                dummyInputs, catalogSnapshot)!;
+            Type("GalleryCatalogCache").GetField("latest", Flags)!.SetValue(cache, latestTuple);
+            Check(ReferenceEquals(Get(cache, "Current"), catalogSnapshot),
+                "GalleryCatalogCache.Current exposes the built snapshot without rebuilding the event index");
+            Type("GalleryCatalogCache").GetField("latest", Flags)!.SetValue(cache, null);
+            Check(Get(cache, "Current") is null, "GalleryCatalogCache.Current returns null when invalidated");
+        }
+        finally
+        {
+            player.eventsSeen.Remove("p-seen");
         }
     }
 
@@ -912,6 +1017,7 @@ public class JukeboxAudioProbe : DispatchProxy
     public bool Playing, Paused;
     public int Stops, Resumes;
     public float Volume;
+    public string? CueName;
 
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
@@ -922,10 +1028,28 @@ public class JukeboxAudioProbe : DispatchProxy
             case "Resume": Playing = true; Paused = false; Resumes++; break;
             case "Stop": Playing = false; Stops++; break;
             case "SetVolume": Volume = (float)args![0]!; break;
+            case "get_Name": return CueName;
             case "get_IsPlaying": return Playing;
             case "get_IsPaused": return Paused;
             case "get_IsStopped": return !Playing && !Paused;
         }
         return null;
+    }
+}
+
+public class FlakyStorageProxy : DispatchProxy
+{
+    public object Inner = null!;
+    public int FailNextWrites;
+
+    protected override object? Invoke(MethodInfo? method, object?[]? args)
+    {
+        if (method!.Name == "WriteNewFlushed" && FailNextWrites > 0)
+        {
+            FailNextWrites--;
+            throw new IOException("Simulated transient write failure.");
+        }
+        try { return method.Invoke(Inner, args); }
+        catch (TargetInvocationException ex) when (ex.InnerException is not null) { throw ex.InnerException; }
     }
 }

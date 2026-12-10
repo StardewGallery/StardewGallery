@@ -5,7 +5,14 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path $PSScriptRoot -Parent
-$version = (Get-Content -LiteralPath (Join-Path $repoRoot 'manifest.json') -Raw | ConvertFrom-Json).Version
+$sourceManifest = Get-Content -LiteralPath (Join-Path $repoRoot 'manifest.json') -Raw | ConvertFrom-Json
+$version = $sourceManifest.Version
+$uniqueId = $sourceManifest.UniqueID
+$entryDll = $sourceManifest.EntryDll
+if ([string]::IsNullOrWhiteSpace($version) -or [string]::IsNullOrWhiteSpace($uniqueId) -or
+    [string]::IsNullOrWhiteSpace($entryDll) -or $entryDll.Contains('/') -or $entryDll.Contains('\') -or $entryDll.Contains('..')) {
+    throw 'Source manifest is missing a valid Version, UniqueID or EntryDll.'
+}
 $builtZip = Join-Path $repoRoot "bin/Release/net6.0/StardewGallery $version.zip"
 $outputZip = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination)
 if (Test-Path -LiteralPath $outputZip) { throw "Archive the existing destination first: $outputZip" }
@@ -39,8 +46,12 @@ try {
     $manifestEntry = $source.GetEntry('StardewGallery/manifest.json')
     if ($null -eq $manifestEntry) { throw 'Missing packaged manifest.' }
     $reader = [IO.StreamReader]::new($manifestEntry.Open())
-    try { $packagedVersion = ($reader.ReadToEnd() | ConvertFrom-Json).Version } finally { $reader.Dispose() }
-    if ($packagedVersion -ne $version) { throw 'Build archive version does not match source.' }
+    try { $packagedManifest = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+    if ($packagedManifest.Version -ne $version) { throw 'Build archive version does not match source.' }
+    if ($packagedManifest.UniqueID -ne $uniqueId) { throw 'Build archive UniqueID does not match source.' }
+    if ($packagedManifest.EntryDll -ne $entryDll) { throw 'Build archive EntryDll does not match source.' }
+    $dllEntry = $source.GetEntry("StardewGallery/$entryDll")
+    if ($null -eq $dllEntry -or $dllEntry.Length -le 0) { throw "Missing or empty entry assembly: StardewGallery/$entryDll" }
 } finally { $source.Dispose() }
 
 New-Item -ItemType Directory -Path (Split-Path $outputZip -Parent) -Force | Out-Null

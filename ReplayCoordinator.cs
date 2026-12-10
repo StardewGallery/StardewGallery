@@ -24,6 +24,7 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
     private int speedMultiplier = 1;
     private int dialogueAutoTicks;
     private Event? activeReplayEvent;
+    private GameLocation? replayEventLocation;
     private ReplaySceneEnvironmentScope? environmentScope;
     internal Func<ExploredBranchStore?>? ExploredBranches { get; init; }
     private EventIdentity? activeIdentity;
@@ -141,9 +142,14 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
             targetLocationName = playback.LocationName;
             speedMultiplier = 1;
             WriteDiagnostics("requested");
-            Game1.activeClickableMenu = null;
+            if (Game1.activeClickableMenu is not null)
+                Game1.activeClickableMenu = null;
             Event? scheduledEvent = null;
-            EventLaunchResult launch = eventLauncher.TryLaunch(playback, location => PrepareEnvironment(entry, location),
+            EventLaunchResult launch = eventLauncher.TryLaunch(playback, location =>
+                {
+                    replayEventLocation = location;
+                    PrepareEnvironment(entry, location);
+                },
                 value => activeReplayEvent = scheduledEvent = value,
                 () => snapshot is not null && !restoring && ReferenceEquals(activeReplayEvent, scheduledEvent), FailPlayback);
             if (launch.Accepted && snapshot is not null)
@@ -233,9 +239,10 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
         {
             bool transitionPending = Game1.locationRequest is not null;
             bool fading = ReplayLifecycleRules.IsTransitionBlocking(Game1.fadeToBlackAlpha, Game1.globalFade, Game1.nonWarpFade, false);
+            bool eventActive = HasActiveOrAttachedEvent(activeSnapshot);
             if (!restorePlayerApplied)
             {
-                if (ReplayLifecycleRules.CanApplyRestore(transitionPending, fading))
+                if (ReplayLifecycleRules.CanApplyRestore(transitionPending, fading, eventActive))
                 {
                     RestorePlayerAndSaveBranches(activeSnapshot);
                     restorePlayerApplied = true;
@@ -247,13 +254,13 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
                     }
                 }
                 if (++ticks >= StartTimeoutTicks)
-                    FailSafe(new TimeoutException("等待事件换图结束超时。"));
+                    FailSafe(new TimeoutException(eventActive ? "等待回放事件退出超时。" : "等待事件换图结束超时。"));
                 return;
             }
 
             bool locationMatches = ReferenceEquals(Game1.currentLocation, activeSnapshot.Location);
-            restoreStableTicks = locationMatches && !transitionPending && !fading ? restoreStableTicks + 1 : 0;
-            if (ReplayLifecycleRules.CanFinishRestore(locationMatches, transitionPending, fading, restoreStableTicks))
+            restoreStableTicks = locationMatches && !transitionPending && !fading && !eventActive ? restoreStableTicks + 1 : 0;
+            if (ReplayLifecycleRules.CanFinishRestore(locationMatches, transitionPending, fading, restoreStableTicks, eventActive))
             {
                 // Warping home may itself enqueue quest/dialogue notifications or new event marks.
                 activeSnapshot.RestorePlayer();
@@ -261,7 +268,7 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
                 FinishRestore();
             }
             else if (++ticks >= StartTimeoutTicks)
-                FailSafe(new TimeoutException("恢复原地点超时。"));
+                FailSafe(new TimeoutException(eventActive ? "等待回放事件退出超时。" : "恢复原地点超时。"));
             return;
         }
 
@@ -304,6 +311,9 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
                 WriteDiagnostics("started");
             }
             observed = true;
+            if (activeReplayEvent is not null && Game1.currentLocation is GameLocation activeLocation
+                && ReferenceEquals(activeLocation.currentEvent, activeReplayEvent))
+                replayEventLocation = activeLocation;
             CollectAnswers();
             quietTicks = 0;
             UpdateAutoAdvance();
@@ -342,6 +352,7 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
             ticks = 0;
             restoreStableTicks = 0;
             restorePlayerApplied = false;
+            StopAttachedReplayEvent();
             if (!string.IsNullOrWhiteSpace(message))
                 Game1.addHUDMessage(new HUDMessage(message, HUDMessage.error_type));
         }
@@ -349,6 +360,72 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
         {
             FailSafe(ex);
         }
+    }
+
+    private void StopAttachedReplayEvent()
+    {
+        if (activeReplayEvent is not { } owned)
+            return;
+        if (ReferenceEquals(Game1.CurrentEvent, owned))
+        {
+            if (owned.playerControlSequence)
+                owned.EndPlayerControlSequence();
+            if (owned.actors is not null)
+                foreach (NPC actor in owned.actors)
+                    if (actor?.Sprite is not null)
+                        actor.Halt();
+            if (Game1.player?.Sprite is not null)
+                Game1.player.Halt();
+            if (Game1.activeClickableMenu is not null)
+                Game1.activeClickableMenu = null;
+            Game1.dialogueUp = false;
+            Game1.dialogueTyping = false;
+            Game1.pauseTime = 0;
+            owned.exitEvent();
+        }
+        // Event.exitEvent() only clears Game1.currentLocation.currentEvent; detach stale references on other maps.
+        DetachFromOtherLocation(snapshot?.Location, owned);
+        DetachFromOtherLocation(replayEventLocation, owned);
+        if (Game1.game1 is not null)
+        {
+            if (targetLocationName is not null)
+                DetachFromOtherLocation(Game1.getLocationFromName(targetLocationName), owned);
+            if (Game1.locations is not null)
+                foreach (GameLocation loc in Game1.locations)
+                    DetachFromOtherLocation(loc, owned);
+        }
+    }
+
+    private static void DetachFromOtherLocation(GameLocation? location, Event owned)
+    {
+        if (location is not null && !ReferenceEquals(location, Game1.currentLocation)
+            && ReferenceEquals(location.currentEvent, owned))
+            location.currentEvent = null;
+    }
+
+    private bool HasActiveOrAttachedEvent(ReplaySnapshot activeSnapshot)
+    {
+        if (Game1.CurrentEvent is not null || Game1.eventUp)
+            return true;
+        if (activeReplayEvent is null)
+            return false;
+        if (ReferenceEquals(Game1.currentLocation?.currentEvent, activeReplayEvent)
+            || ReferenceEquals(activeSnapshot.Location?.currentEvent, activeReplayEvent)
+            || ReferenceEquals(replayEventLocation?.currentEvent, activeReplayEvent))
+            return true;
+        if (Game1.game1 is not null)
+        {
+            if (targetLocationName is not null
+                && ReferenceEquals(Game1.getLocationFromName(targetLocationName)?.currentEvent, activeReplayEvent))
+                return true;
+            if (Game1.locations is not null)
+            {
+                foreach (GameLocation loc in Game1.locations)
+                    if (ReferenceEquals(loc?.currentEvent, activeReplayEvent))
+                        return true;
+            }
+        }
+        return false;
     }
 
     private void FinishRestore()
@@ -392,7 +469,8 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
         string? save = Constants.SaveFolderName;
         try
         {
-            Game1.activeClickableMenu = null;
+            if (Game1.activeClickableMenu is not null)
+                Game1.activeClickableMenu = null;
         }
         catch (Exception menuError)
         {
@@ -443,6 +521,7 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
         speedMultiplier = 1;
         dialogueAutoTicks = 0;
         activeReplayEvent = null;
+        replayEventLocation = null;
         forkOverride = null;
         activeIdentity = null;
         choices = null;

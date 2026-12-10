@@ -23,15 +23,23 @@ internal sealed class ReplayService(IModHelper helper, IMonitor monitor, ReplayC
         }
     }
 
-    internal ReplayAccess Access(GalleryEvent entry)
+    internal ReplayAccess Access(GalleryEvent entry) => Access(entry, null);
+
+    internal ReplayAccess Access(GalleryEvent entry, GalleryCatalog? knownCatalog)
     {
         (bool saveReady, string? festival) = Today();
-        return ReplayAccessPolicy.Evaluate(entry.Kind, Game1.player?.eventsSeen.Contains(entry.EventId) == true,
-            unlockAll(), ordinaryEnabled(), protectionReady(), Context.IsMultiplayer,
+        bool seen = Game1.player?.eventsSeen.Contains(entry.EventId) == true;
+        bool unlocked = unlockAll();
+        bool parallelUnlocked = entry.Kind == StoryKind.Heart && !seen && !unlocked
+            && (knownCatalog is not null
+                ? knownCatalog.IsParallelBranchUnlocked(entry, Game1.player?.eventsSeen)
+                : parallelBranchUnlocked?.Invoke(entry) == true);
+        return ReplayAccessPolicy.Evaluate(entry.Kind, seen,
+            unlocked, ordinaryEnabled(), protectionReady(), Context.IsMultiplayer,
             coordinator.IsActive || confirmationPending || Game1.eventUp || Game1.CurrentEvent is not null,
             saveFileReady: saveReady,
             festivalLocation: festival is not null && festival.Equals(entry.LocationName, StringComparison.OrdinalIgnoreCase),
-            parallelBranchUnlocked: parallelBranchUnlocked?.Invoke(entry) == true,
+            parallelBranchUnlocked: parallelUnlocked,
             isWedding: WeddingMemento.IsWeddingIdentity(entry.Resolved.Identity),
             isControllerEvent: entry.IsControllerEvent);
     }

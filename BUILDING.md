@@ -80,9 +80,9 @@ $modVersion = (Get-Content -LiteralPath ./manifest.json -Raw | ConvertFrom-Json)
 ./tools/Package-Release.ps1 -Destination "./release/StardewGallery-$modVersion-Nexus.zip"
 ```
 
-The destination must not already exist. The packaging script checks the version, all 12 locales, excluded player data and required documents, then reports the ZIP's SHA256. Creating a ZIP does not upload or publish it.
+The destination must not already exist. The packaging script checks the version, `UniqueID`, `EntryDll` assembly presence, all 12 locales, excluded player data and required documents, then reports the ZIP's SHA256. Creating a ZIP does not upload or publish it.
 
-目标文件必须尚不存在。打包脚本会核对版本、12 种语言、玩家数据排除和必需文档，并输出 ZIP 的 SHA256；生成 ZIP 不会上传或发布。
+目标文件必须尚不存在。打包脚本会核对版本、`UniqueID`、主程序集 `EntryDll` 是否存在非空、12 种语言、玩家数据排除和必需文档，并输出 ZIP 的 SHA256；生成 ZIP 不会上传或发布。
 
 
 ## Event source checks / 事件来源检查
@@ -117,6 +117,9 @@ dotnet run --project SourcesRuntimeChecks/StardewGallery.SourcesRuntimeChecks.cs
 dotnet run --project SourcesRuntimeChecks/StardewGallery.SourcesRuntimeChecks.csproj -c Release -p:GamePath="C:/Games/Stardew Valley" -- "C:/Games/Stardew Valley" --replay-weather "bin/Release/net6.0/StardewGallery.dll"
 dotnet run --project SourcesRuntimeChecks/StardewGallery.SourcesRuntimeChecks.csproj -c Release -p:GamePath="C:/Games/Stardew Valley" -- "C:/Games/Stardew Valley" --replay-speed "bin/Release/net6.0/StardewGallery.dll"
 dotnet run --project SourcesRuntimeChecks/StardewGallery.SourcesRuntimeChecks.csproj -c Release -p:GamePath="C:/Games/Stardew Valley" -- "C:/Games/Stardew Valley" --gallery-drafts "bin/Release/net6.0/StardewGallery.dll"
+dotnet run --project SourcesRuntimeChecks/StardewGallery.SourcesRuntimeChecks.csproj -c Release -p:GamePath="C:/Games/Stardew Valley" -- "C:/Games/Stardew Valley" --stage2 "bin/Release/net6.0/StardewGallery.dll"
+dotnet run --project SourcesRuntimeChecks/StardewGallery.SourcesRuntimeChecks.csproj -c Release -p:GamePath="C:/Games/Stardew Valley" -- "C:/Games/Stardew Valley" --stage3 "bin/Release/net6.0/StardewGallery.dll"
+dotnet run --project SourcesRuntimeChecks/StardewGallery.SourcesRuntimeChecks.csproj -c Release -p:GamePath="C:/Games/Stardew Valley" -- "C:/Games/Stardew Valley" --stage4 "bin/Release/net6.0/StardewGallery.dll"
 ```
 
 The snapshot checks call the built Capture/RestorePlayer and RuntimeStateReader with real case-sensitive game collections. The effects checks install ReplaySaveGuard and invoke the actual GrandpaCandles command, checking replay suppression, exactly-once advancement and unaffected normal/unowned events. Fixture substitutions and limits are documented in SourcesRuntimeChecks/README.md. In-game natural completion, skipping, startup failure and recovery failure still need a test save and SMAPI logs.

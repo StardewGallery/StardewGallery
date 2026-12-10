@@ -44,6 +44,7 @@ internal sealed class GalleryCatalogCache(IMonitor monitor, Func<bool> debugDiag
     private readonly Dictionary<string, bool> socialAssetCache = new(StringComparer.Ordinal);
     private readonly record struct LiveState(int Version, bool Upgraded, Farmer Player, Event? Event, int Friends, ulong Checksum);
     private LiveState? verifiedState;
+    internal GalleryCatalog? Current => candidatesForUpgradedTrailer == EventAssetCatalog.PamHouseUpgraded ? latest?.Catalog : null;
 
     private LiveState ReadLiveState(bool upgraded)
     {

@@ -12,6 +12,15 @@ internal sealed record StoryDateRecord(int Year, string Season, int DayOfMonth, 
     };
 }
 
+internal enum StoryChronicleRecordStatus
+{
+    Recorded,
+    AlreadyRecorded,
+    InvalidInput,
+    ReadOnly,
+    Failed
+}
+
 internal sealed class StoryChronicleStore
 {
     internal const int MaxBackups = 5;
@@ -40,14 +49,19 @@ internal sealed class StoryChronicleStore
     internal IReadOnlyDictionary<string, StoryDateRecord> All() => new System.Collections.ObjectModel.ReadOnlyDictionary<string, StoryDateRecord>(Load());
 
     internal bool RecordIfAbsent(string eventId, int year, string? season, int dayOfMonth)
+        => TryRecordIfAbsent(eventId, year, season, dayOfMonth) == StoryChronicleRecordStatus.Recorded;
+
+    internal StoryChronicleRecordStatus TryRecordIfAbsent(string eventId, int year, string? season, int dayOfMonth)
     {
         string? normalized = WeddingDateRecord.NormalizeSeason(season);
-        if (string.IsNullOrWhiteSpace(eventId) || normalized is null || year < 1 || dayOfMonth < 1) return false;
+        if (string.IsNullOrWhiteSpace(eventId) || normalized is null || year < 1 || dayOfMonth < 1)
+            return StoryChronicleRecordStatus.InvalidInput;
         var current = Load();
         string id = eventId.Trim();
-        if (readOnly || current.ContainsKey(id)) return false;
+        if (current.ContainsKey(id)) return StoryChronicleRecordStatus.AlreadyRecorded;
+        if (readOnly) return StoryChronicleRecordStatus.ReadOnly;
         int last = current.Count == 0 ? 0 : current.Values.Max(d => d.Order);
-        if (last == int.MaxValue) { warn("Chronicle order limit reached."); return false; }
+        if (last == int.MaxValue) { warn("Chronicle order limit reached."); return StoryChronicleRecordStatus.ReadOnly; }
         var next = new Dictionary<string, StoryDateRecord>(current, StringComparer.Ordinal)
             { [id] = new(year, normalized, dayOfMonth, last + 1) };
         string pending = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".pending");
@@ -69,11 +83,11 @@ internal sealed class StoryChronicleStore
             warn("Could not save chronicle: " + ex.Message);
             try { if (fs.FileExists(pending)) fs.DeleteFile(pending); }
             catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { warn(cleanup.Message); }
-            return false;
+            return StoryChronicleRecordStatus.Failed;
         }
         try { foreach (string old in Backups().Skip(MaxBackups)) fs.DeleteFile(old); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { warn(ex.Message); }
-        return true;
+        return StoryChronicleRecordStatus.Recorded;
     }
 
     private IEnumerable<string> Backups() => fs.EnumerateFiles(Archive, "chronicle-*.json")

@@ -11,7 +11,10 @@ internal sealed class GalleryJukeboxController
     private bool wasPlaying;
     private float savedVolume;
     private Farmer? farmer;
-    private HashSet<string>? savedSongs;
+    private string? previewCueId;
+    private string? previewCueName;
+    private bool hadPreviewCueId;
+    private bool hadPreviewCueName;
     private int screen;
     private EventIdentity identity;
 
@@ -31,7 +34,13 @@ internal sealed class GalleryJukeboxController
             savedVolume = Game1.musicPlayerVolume;
             previewCue = next;
             farmer = Game1.player;
-            savedSongs = farmer?.songsHeard.ToHashSet(StringComparer.Ordinal);
+            previewCueId = cue;
+            string? actualName = null;
+            try { actualName = next.Name; } catch { }
+            previewCueName = string.IsNullOrWhiteSpace(actualName) || string.Equals(actualName, cue, StringComparison.Ordinal)
+                ? null : actualName;
+            hadPreviewCueId = farmer?.songsHeard.Contains(cue) == true;
+            hadPreviewCueName = previewCueName is not null && farmer?.songsHeard.Contains(previewCueName) == true;
             suspendedSong = Game1.currentSong;
             wasPlaying = suspendedSong is { IsPlaying: true };
             if (wasPlaying) suspendedSong!.Pause();
@@ -71,11 +80,18 @@ internal sealed class GalleryJukeboxController
         Game1.musicPlayerVolume = savedVolume;
         try { Game1.musicCategory?.SetVolume(savedVolume); } catch { }
         try { if (wasPlaying && suspendedSong is { IsPaused: true }) suspendedSong.Resume(); } catch { }
-        if (farmer is not null && savedSongs is not null)
-            foreach (string added in farmer.songsHeard.Where(song => !savedSongs.Contains(song)).ToArray())
-                farmer.songsHeard.Remove(added);
+        if (farmer is not null)
+        {
+            if (previewCueId is not null && !hadPreviewCueId)
+                farmer.songsHeard.Remove(previewCueId);
+            if (previewCueName is not null && !hadPreviewCueName)
+                farmer.songsHeard.Remove(previewCueName);
+        }
         suspendedSong = null;
-        savedSongs = null;
+        previewCueId = null;
+        previewCueName = null;
+        hadPreviewCueId = false;
+        hadPreviewCueName = false;
         farmer = null;
     }
 }

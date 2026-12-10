@@ -2,7 +2,7 @@
 
 This optional .NET 6 executable loads a built Gallery DLL next to the installed game and SMAPI 4.5.2 assemblies and runs isolated checks against real production code. It does not launch the game, write to the game directory, read saves or install the MOD. Build outputs remain under this directory's ignored `bin/` and `obj/` folders; no game assemblies are source artifacts or release contents.
 
-Run from the repository root with .NET SDK 8 and the .NET 6 runtime. Every mode takes the SMAPI-enabled game directory, a mode and the built mod DLL; build with the same `-p:GamePath`. Available modes: `--assembly`, `--replay`, `--replay-effects`, `--replay-weather`, `--replay-speed`, `--controller-input`, `--keyboard-input`, `--gallery-drafts`, `--conditions`, `--save-data`. `tools/Verify-Local.ps1` runs all of them. Full commands are in `BUILDING.md`.
+Run from the repository root with .NET SDK 8 and the .NET 6 runtime. Every mode takes the SMAPI-enabled game directory, a mode and the built mod DLL; build with the same `-p:GamePath`. Available modes: `--assembly`, `--replay`, `--replay-effects`, `--replay-weather`, `--replay-speed`, `--controller-input`, `--keyboard-input`, `--gallery-drafts`, `--conditions`, `--save-data`, `--stage2`, `--stage3`, `--stage4`. `tools/Verify-Local.ps1` runs all 13 of them. Full commands are in `BUILDING.md`.
 
 可选的 .NET 6 检查程序，把构建好的画廊 DLL 与本机游戏、SMAPI 4.5.2 程序集一起加载，针对真实生产代码做隔离检查；不启动游戏、不写游戏目录、不读存档、不安装 MOD。每个入口都需要游戏目录、模式和构建 DLL，完整命令见 `BUILDING.md`。2.10.0 移除了运行时修改追踪和 AI 名单，对应的来源管线、泛型补丁演示和 GMCM 名单检查已一并删除。
 

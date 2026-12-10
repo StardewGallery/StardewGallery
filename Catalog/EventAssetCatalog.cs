@@ -47,7 +47,15 @@ internal sealed class EventAssetCatalog : IEventAssetSourceCatalog
             FragmentRootLocationName: location.Name,
             Definitions: definitions,
             LoadLocationEvents: name => LoadLocationEvents(name, location, events),
-            ProbePrecondition: key => probe.Check(key, candidate => location.checkEventPrecondition(candidate, check_seen: false), Game1.dedicatedServer is not null)
+            ProbePrecondition: key => probe.Evaluate(key, conditions =>
+            {
+                if (Game1.player is null)
+                    throw new InvalidOperationException("Player state is unavailable.");
+                CurrentStateSnapshot shared = RuntimeStateReader.Capture();
+                CurrentStateSnapshot state = RuntimeStateReader.ForLocation(shared, location)
+                    with { Details = ConditionStateReader.Capture(conditions, location) };
+                return state.ToConditionContext();
+            })
         );
 
     private static Dictionary<string, string>? LoadEvents(string assetName)

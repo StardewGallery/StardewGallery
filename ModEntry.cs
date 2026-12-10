@@ -106,7 +106,7 @@ internal sealed class ModEntry : Mod
         tabIcon = helper.ModContent.Load<Texture2D>("assets/GalleryTabIcon-104x80.png");
         replayService = new ReplayService(helper, Monitor, replay, () => replayProtectionReady,
             () => Config.EnableOrdinaryEventReplay, () => unlockAll.Value, () => Config.ShowRollbackWarning,
-            entry => Game1.player is not null && catalog.Get().IsParallelBranchUnlocked(entry, Game1.player.eventsSeen));
+            entry => Game1.player is not null && (catalog.Current ?? catalog.Get()).IsParallelBranchUnlocked(entry, Game1.player.eventsSeen));
         appearance = new CharacterAppearance(helper.GameContent, helper.ModRegistry, Monitor, helper.ModContent.Load<Texture2D>("assets/GalleryTabIcon-640x490.png"));
         // Custom names and favorites are shared by every save and screen on this computer, so all pages use one store.
         string userDataPath = Path.Combine(helper.DirectoryPath, "user-data");

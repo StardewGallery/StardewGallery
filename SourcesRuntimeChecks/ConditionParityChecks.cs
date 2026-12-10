@@ -90,6 +90,7 @@ internal static class ConditionParityChecks
                 Check(gallery == (game ? "True" : "False"), $"'{segment}' at the island matches the game after entering it (gallery {gallery}, game {game})");
             }
             GameStateQueries(harmony, farmer, world, town, island);
+            ThirdPartyPreconditionOverrideIsolation(town);
         }
         finally
         {
@@ -336,6 +337,62 @@ internal static class ConditionParityChecks
         Same("G IS_JOJA_MART_COMPLETE", town);
         // UnsplitQuoteAware glues an unspaced comma onto a quoted argument ("a b,"), which 1.6.15 rejects as malformed.
         Malformed("G PLAYER_HAS_MAIL Current \"a b\", !PLAYER_HAS_SEEN_EVENT Current neverSeen", town);
+    }
+
+    /// <summary>
+    /// P1 regression: a third-party mod can override a built-in precondition name via Event.RegisterPrecondition.
+    /// Confirm native Event.CheckPrecondition invokes that override, while production EventAssetCatalog's variant
+    /// probe stays 100% read-only and never invokes it.
+    /// </summary>
+    private static void ThirdPartyPreconditionOverrideIsolation(GameLocation town)
+    {
+        MethodInfo register = typeof(Event).GetMethod("RegisterPrecondition", BindingFlags.Public | BindingFlags.Static)!;
+        Type delegateType = register.GetParameters()[1].ParameterType;
+        FieldInfo? resolversField = typeof(Event).GetFields(Members).FirstOrDefault(field =>
+            field.IsStatic && field.FieldType.IsGenericType
+            && field.FieldType.GetGenericArguments().Length == 2
+            && field.FieldType.GetGenericArguments()[0] == typeof(string)
+            && field.FieldType.GetGenericArguments()[1] == delegateType);
+        Check(resolversField is not null, "located Event precondition resolver dictionary for test cleanup");
+        var resolvers = (System.Collections.IDictionary)resolversField!.GetValue(null)!;
+        object? originalSeason = resolvers.Contains("Season") ? resolvers["Season"] : null;
+        thirdPartyPreconditionCalls = 0;
+        Delegate spy = Delegate.CreateDelegate(delegateType, typeof(ConditionParityChecks).GetMethod(nameof(SpyPrecondition), Members)!);
+        try
+        {
+            register.Invoke(null, ["Season", spy]);
+            // Positive control: game native check genuinely runs the third-party override on built-in "Season".
+            bool nativeResult = Event.CheckPrecondition(town, "GalleryParity", "Season summer");
+            Check(nativeResult && thirdPartyPreconditionCalls == 1,
+                "positive control: 1.6.15 Event.CheckPrecondition invokes third-party override registered for built-in Season");
+
+            thirdPartyPreconditionCalls = 0;
+            object catalog = Activator.CreateInstance(Type("EventAssetCatalog"), Members, null, null, null)!;
+            MethodInfo sourceMethod = Type("EventAssetCatalog").GetMethod("Source", Members)!;
+            object definitions = Array.CreateInstance(Type("EventAssetDefinition"), 0);
+            object source = sourceMethod.Invoke(catalog, ["Data/Events/Town", town, definitions, new Dictionary<string, string>()])!;
+            Delegate probe = (Delegate)Get(source, "ProbePrecondition")!;
+
+            string StatusOf(string key) => Get(probe.DynamicInvoke(key)!, "Status")!.ToString()!;
+            Check(StatusOf("9999/Season summer") == "Matched"
+                && StatusOf("9999/Season winter") == "NotMatched"
+                && StatusOf("9999/G SEASON summer") == "Matched"
+                && StatusOf("9999/G SomeMod.Custom foo") == "NotSafelyEvaluated"
+                && thirdPartyPreconditionCalls == 0,
+                "EventAssetCatalog variant probe evaluates purely read-only and never invokes overridden precondition delegates");
+        }
+        finally
+        {
+            if (originalSeason is not null) resolvers["Season"] = originalSeason;
+            else if (resolvers.Contains("Season")) resolvers.Remove("Season");
+        }
+    }
+
+    private static int thirdPartyPreconditionCalls;
+    private static bool SpyPrecondition(GameLocation location, string eventId, string[] args)
+    {
+        thirdPartyPreconditionCalls++;
+        return true;
     }
 
     private static bool FakeFestivalDates(ref Dictionary<string, string> __result)

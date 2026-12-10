@@ -28,8 +28,44 @@ internal static class StoryChronicleChecks
         var fs = new InMemoryStorageFileSystem();
         fs.OverwriteRaw(file, "damaged"u8.ToArray());
         var damaged = new StoryChronicleStore(root, profile, _ => { }, fs);
-        Check(!damaged.RecordIfAbsent("bad", 1, "summer", 1) && fs.ReadAllText(file) == "damaged", "damaged file without backups protected");
+        Check(damaged.TryRecordIfAbsent("bad", 1, "summer", 1) == StoryChronicleRecordStatus.ReadOnly
+            && !damaged.RecordIfAbsent("bad", 1, "summer", 1) && fs.ReadAllText(file) == "damaged",
+            "damaged file without backups stays read-only and protected");
+        var flaky = new FlakyWriteFileSystem(new InMemoryStorageFileSystem()) { FailNextWrites = 1 };
+        var retryStore = new StoryChronicleStore(root, profile, _ => { }, flaky);
+        Check(retryStore.TryRecordIfAbsent(" ", 1, "spring", 1) == StoryChronicleRecordStatus.InvalidInput, "invalid input status");
+        Check(retryStore.TryRecordIfAbsent("transient", 2, "fall", 9) == StoryChronicleRecordStatus.Failed
+            && retryStore.TryGet("transient") is null, "transient IO error reports Failed without polluting memory");
+        Check(retryStore.TryRecordIfAbsent("transient", 2, "fall", 9) == StoryChronicleRecordStatus.Recorded
+            && retryStore.TryGet("transient") == new StoryDateRecord(2, "fall", 9, 1), "retry after transient IO error succeeds");
+        Check(retryStore.TryRecordIfAbsent("transient", 3, "winter", 1) == StoryChronicleRecordStatus.AlreadyRecorded,
+            "duplicate entry reports AlreadyRecorded");
         Console.WriteLine("Story chronicle persistence checks passed.");
+    }
+
+    private sealed class FlakyWriteFileSystem(IStorageFileSystem inner) : IStorageFileSystem
+    {
+        internal int FailNextWrites;
+        public bool FileExists(string path) => inner.FileExists(path);
+        public bool DirectoryExists(string path) => inner.DirectoryExists(path);
+        public void CreateDirectory(string path) => inner.CreateDirectory(path);
+        public byte[] ReadAllBytes(string path) => inner.ReadAllBytes(path);
+        public string ReadAllText(string path) => inner.ReadAllText(path);
+        public Stream OpenRead(string path) => inner.OpenRead(path);
+        public long GetFileLength(string path) => inner.GetFileLength(path);
+        public DateTime GetLastWriteTimeUtc(string path) => inner.GetLastWriteTimeUtc(path);
+        public void WriteNewFlushed(string path, byte[] bytes)
+        {
+            if (FailNextWrites > 0) { FailNextWrites--; throw new IOException("Simulated transient lock."); }
+            inner.WriteNewFlushed(path, bytes);
+        }
+        public void ReplaceFile(string sourceFileName, string destinationFileName, string destinationBackupFileName)
+            => inner.ReplaceFile(sourceFileName, destinationFileName, destinationBackupFileName);
+        public void MoveFile(string sourceFileName, string destinationFileName) => inner.MoveFile(sourceFileName, destinationFileName);
+        public void CopyFile(string sourceFileName, string destinationFileName) => inner.CopyFile(sourceFileName, destinationFileName);
+        public void DeleteFile(string path) => inner.DeleteFile(path);
+        public IEnumerable<string> EnumerateFiles(string directory, string searchPattern) => inner.EnumerateFiles(directory, searchPattern);
+        public IEnumerable<string> EnumerateDirectories(string directory) => inner.EnumerateDirectories(directory);
     }
 
     private static void Check(bool condition, string message)

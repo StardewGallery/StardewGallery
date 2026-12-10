@@ -72,7 +72,7 @@ internal sealed class GalleryApplication(IModHelper helper, IMonitor monitor, Ga
                 GalleryUiSkin.Load(Load, warning => monitor.Log(warning, LogLevel.Warn));
         }
         AdoptFormerEntries(snapshot);
-        view = new(snapshot, helper.Translation, textures, photos, this, isUnlocked, replay.Access)
+        view = new(snapshot, helper.Translation, textures, photos, this, isUnlocked, entry => replay.Access(entry, snapshot))
             { Names = names, Favorites = favorites, Appearance = appearance, EventSource = sourceDetails, Pinyin = LoadPinyin(),
               ShowControllerEvents = ShowControllerEvents?.Invoke() == true,
               Branches = ExploredBranches?.Invoke(), Chronicle = ChronicleFor?.Invoke(), Jukebox = Jukebox, ScenicPins = ScenicPins, ScenicRenderer = ScenicRenderer };

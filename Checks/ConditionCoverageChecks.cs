@@ -121,13 +121,16 @@ internal static class ConditionCoverageChecks
         Check(evaluator.Evaluate(parser.ParseSegment("r 0.05"), context).Truth == ConditionTruth.Unknown, "no random draw");
         Check(evaluator.Evaluate(parser.ParseSegment("x letter"), context).Truth == ConditionTruth.Unknown, "mail action is not a predicate");
         NativePreconditionProbe probe = new(key => key.Split('/'), splitArguments);
-        int nativeCalls = 0;
-        string Native(string _) { nativeCalls++; return "matched"; }
-        Check(probe.Check("id/H", Native, dedicatedServer: true).Status == NativePreconditionProbeStatus.NotSafelyEvaluated
-            && nativeCalls == 0, "dedicated host precondition cannot write its checked marker");
-        Check(probe.Check("id/!IsHost", Native, dedicatedServer: true).Status == NativePreconditionProbeStatus.NotSafelyEvaluated
-            && nativeCalls == 0, "negated host precondition also blocked on dedicated server");
-        Check(probe.Check("id/H", Native).Status == NativePreconditionProbeStatus.Matched && nativeCalls == 1, "normal host probe path retained");
+        ConditionEvaluationContext EmptyHostContext() => new(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+        ConditionEvaluationContext HostContext(bool isHost) => EmptyHostContext() with { Details = new ConditionReadState { IsHost = isHost } };
+        Check(probe.Evaluate("id/H", _ => HostContext(true)).Status == NativePreconditionProbeStatus.Matched
+            && probe.Evaluate("id/H", _ => HostContext(false)).Status == NativePreconditionProbeStatus.NotMatched,
+            "read-only host precondition evaluates without native side effects");
+        Check(probe.Evaluate("id/!IsHost", _ => HostContext(true)).Status == NativePreconditionProbeStatus.NotMatched
+            && probe.Evaluate("id/!IsHost", _ => HostContext(false)).Status == NativePreconditionProbeStatus.Matched,
+            "negated host precondition evaluates purely read-only");
+        Check(probe.Evaluate("id/H", _ => EmptyHostContext()).Status == NativePreconditionProbeStatus.NotSafelyEvaluated,
+            "missing host read state stays NotSafelyEvaluated");
         Console.WriteLine("Condition 2.4.0 coverage checks passed.");
     }
 
