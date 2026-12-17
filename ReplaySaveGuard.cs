@@ -54,6 +54,7 @@ internal static class ReplaySaveGuard
             Patch(typeof(Event.DefaultCommands), nameof(Event.DefaultCommands.DoAction), nameof(BeforeDoAction));
             // Warps into and out of a replay must not start real festivals or location events.
             Patch(typeof(GameLocation), nameof(GameLocation.checkForEvents), nameof(BeforeCheckForEvents));
+            Patch(typeof(Game1), nameof(Game1.shouldTimePass), nameof(BeforeTimePass));
             // Location-change and other automatic triggers are world reactions, never part of a replayed scene.
             Patch(typeof(StardewValley.Triggers.TriggerActionManager), nameof(StardewValley.Triggers.TriggerActionManager.Raise), nameof(BeforeMutation));
             harmony.Patch(AccessTools.Method(typeof(Event.DefaultCommands), nameof(Event.DefaultCommands.AddConversationTopic)),
@@ -72,6 +73,13 @@ internal static class ReplaySaveGuard
             harmony.UnpatchAll(harmony.Id);
             throw;
         }
+    }
+
+    private static bool BeforeTimePass(ref bool __result)
+    {
+        if (!replay.HoldDirectorClock) return true;
+        __result = false;
+        return false;
     }
 
     private static bool BeforeMutation() => !replay.IsActive;
@@ -237,6 +245,7 @@ internal static class ReplaySaveGuard
     private static void BeforeCommand(Event __instance, string[] __2)
     {
         if (!replay.OwnsEvent(__instance) || __2.Length == 0) return;
+        replay.TrackDirectorCommand(__2);
         string command = __2[0];
         if (Event.TryGetEventCommandHandler(command, out var handler)
             && handler.GetInvocationList().All(value => value.Method.DeclaringType == typeof(Event.DefaultCommands))) return;
@@ -246,11 +255,19 @@ internal static class ReplaySaveGuard
 
     private static bool BeforeSave(ref IEnumerator<int> __result)
     {
-        if (!replay.IsActive)
+        if (!replay.BlocksSaving)
             return true;
-        monitor.Log("已阻止回放期间的存档请求。", LogLevel.Warn);
-        Game1.addHUDMessage(new HUDMessage(i18n.Get("replay.save-blocked"), HUDMessage.error_type));
         __result = Enumerable.Empty<int>().GetEnumerator();
+        // A loading world may no longer have a HUD. Notification failures must never disarm this prefix.
+        if (replay.IsActive)
+        {
+            try
+            {
+                monitor.Log("已阻止回放期间的存档请求。", LogLevel.Warn);
+                Game1.addHUDMessage(new HUDMessage(i18n.Get("replay.save-blocked"), HUDMessage.error_type));
+            }
+            catch (Exception) { /* saving must stay blocked even when the HUD is unavailable */ }
+        }
         return false;
     }
 }

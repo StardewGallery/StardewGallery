@@ -67,6 +67,68 @@ internal static class AssemblyLoadChecks
         }
         Console.WriteLine("PASS: rewritten NormalizeJson turns empty array slots into null instead of rejecting the file.");
 
+        VerifyDiagnostics(loaded);
+    }
+
+    private static void VerifyDiagnostics(Assembly loaded)
+    {
+        var monitor = DispatchProxy.Create<StardewModdingAPI.IMonitor, FakeProxy>();
+        var messages = ((FakeProxy)monitor).Messages;
+        MethodInfo write = loaded.GetType("StardewGallery.GalleryDiagnostics", true)!
+            .GetMethod("Write", BindingFlags.NonPublic | BindingFlags.Static)!;
+        string directory = Path.Combine(Path.GetTempPath(), "StardewGallery-diagnostics-" + Guid.NewGuid().ToString("N"));
+        string path = Path.Combine(directory, "catalog-latest.json");
+        void Export(string destination, object value, bool announce = true)
+        {
+            messages.Clear();
+            Func<string, string>? success = announce ? file => "published " + file : null;
+            write.Invoke(null, new object?[] { destination, value, monitor, success });
+        }
+        try
+        {
+            // Match the reported catalog size and exercise the rewritten converter through the real file writer.
+            var collect = loaded.GetType("StardewGallery.EventFragmentCollector", true)!
+                .GetMethod("Collect", BindingFlags.NonPublic | BindingFlags.Static)!;
+            Func<string, IReadOnlyDictionary<string, string>?> load = place => new Dictionary<string, string> { ["shared"] = "speak " + place };
+            Func<string, string[]> commands = script => script.Split('|');
+            Func<string, string[]> args = command => command.Split(' ');
+            Func<string, string?> translate = _ => null;
+            object fragments = collect.Invoke(null, new object[] {
+                "fork shared|changeLocation Beach|switchEvent shared", "Town", load, commands, args, translate
+            })!;
+            var events = Enumerable.Range(1, 1463).Select(id => new { EventId = id, Resolved = new { Fragments = fragments } });
+            Export(path, new { Catalog = new { Events = events } });
+            if (!messages.SequenceEqual(new[] { "published " + path }) || !File.Exists(path))
+                throw new InvalidOperationException("Diagnostics did not announce exactly one completed file.");
+            using (var catalog = JsonDocument.Parse(File.ReadAllBytes(path)))
+            {
+                var entries = catalog.RootElement.GetProperty("Catalog").GetProperty("Events");
+                if (entries.GetArrayLength() != 1463 || entries.EnumerateArray().Any(entry => entry.GetProperty("Resolved")
+                    .GetProperty("Fragments").GetProperty("ResolvedTargets").GetArrayLength() != 2))
+                    throw new InvalidOperationException("Catalog diagnostic lost events or same-key branches.");
+            }
+            Console.WriteLine("PASS: rewritten diagnostics exported 1463 synthetic events with same-key branches in two locations.");
+            Export(path, new { Count = 2 }, announce: false);
+            byte[] previous = File.ReadAllBytes(path);
+            using var parsed = JsonDocument.Parse(previous);
+            if (messages.Count != 0 || parsed.RootElement.GetProperty("Count").GetInt32() != 2)
+                throw new InvalidOperationException("Silent diagnostic replacement failed.");
+
+            // Fail once during serialization and once at the final rename, after the stream has been closed.
+            string blocked = Directory.CreateDirectory(Path.Combine(directory, "blocked.json")).FullName;
+            foreach (string target in new[] { path, blocked })
+            {
+                Export(target, target == path ? new { Unsupported = typeof(string) } : new { Count = 3 });
+                if (messages.Count != 1 || !messages[0].Contains("写入调试 JSON 失败")
+                    || !File.ReadAllBytes(path).SequenceEqual(previous) || Directory.EnumerateFiles(directory, "*.tmp").Any())
+                    throw new InvalidOperationException("Failed diagnostics published success, corrupted the last report or left a temporary file.");
+            }
+            Console.WriteLine("PASS: diagnostic publication, silent replacement and rollback on serialization or rename failure.");
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
     }
 }
 public class AssemblyLoadProbeProxy : DispatchProxy

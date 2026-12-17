@@ -41,6 +41,7 @@ internal sealed class GalleryCatalogCache(IMonitor monitor, Func<bool> debugDiag
     private (CatalogInputs Inputs, GalleryCatalog Catalog)? latest;
 
     private int dirtyVersion;
+    internal int Generation => dirtyVersion;
     private readonly Dictionary<string, bool> socialAssetCache = new(StringComparer.Ordinal);
     private readonly record struct LiveState(int Version, bool Upgraded, Farmer Player, Event? Event, int Friends, ulong Checksum);
     private LiveState? verifiedState;
@@ -266,8 +267,7 @@ internal sealed class GalleryCatalogCache(IMonitor monitor, Func<bool> debugDiag
                     entry.Fragments.MissingKeys
                 }),
                 Catalog = catalog
-            }, monitor);
-            monitor.Log($"详细扫描诊断已写入 {Path.Combine(GalleryDiagnostics.DirectoryPath, "catalog-latest.json")}。", LogLevel.Info);
+            }, monitor, path => $"详细扫描诊断已写入 {path}。");
         }
         verifiedState = state;
         latest = (inputs, catalog);

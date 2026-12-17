@@ -5,7 +5,7 @@
     <TargetFramework>net6.0</TargetFramework>
     <RootNamespace>StardewGallery</RootNamespace>
     <AssemblyName>StardewGallery</AssemblyName>
-    <Version>2.13.1</Version>
+    <Version>2.14.0</Version>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

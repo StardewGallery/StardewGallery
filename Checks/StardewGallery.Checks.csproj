@@ -16,14 +16,19 @@
     <Compile Include="../Persistence/ExploredBranchStore.cs" Link="Persistence/ExploredBranchStore.cs" />
     <Compile Include="../Replay/DialogueChoiceInspector.cs" Link="Replay/DialogueChoiceInspector.cs" />
     <Compile Include="Program.cs" />
+    <Compile Include="DirectorChecks.cs" />
+    <Compile Include="../Replay/Director/DirectorScript.cs" />
+    <Compile Include="../Replay/Director/DirectorChoiceGraph.cs" />
+    <Compile Include="../Replay/Director/DirectorStoryGraph.cs" />
+    <Compile Include="../Replay/Director/DirectorSession.cs" />
     <Compile Include="ConditionStage1Checks.cs" />
     <Compile Include="ConditionReadabilityChecks.cs" />
     <Compile Include="SourceStage1Checks.cs" />
     <Compile Include="Stage2Checks.cs" />
     <Compile Include="Stage3Checks.cs" />
     <Compile Include="Stage4Checks.cs" />
-    <Compile Include="PortraitComparisonChecks.cs" />
-    <Compile Include="..\Replay\PortraitComparisonLogic.cs" Link="Replay\PortraitComparisonLogic.cs" />
+    <Compile Include="ReplayPortraitChecks.cs" />
+    <Compile Include="..\Replay\ReplayPortraitRules.cs" Link="Replay\ReplayPortraitRules.cs" />
     <Compile Include="..\GalleryPagination.cs" Link="GalleryPagination.cs" />
     <Compile Include="..\ScenicWindowStyle.cs" Link="ScenicWindowStyle.cs" />
     <Compile Include="..\Scenic\CustomBackdropCatalog.cs" Link="Scenic\CustomBackdropCatalog.cs" />
@@ -56,6 +61,7 @@
     <Compile Include="..\Appearance\DialoguePortraitSelection.cs" Link="Appearance\DialoguePortraitSelection.cs" />
     <Compile Include="..\Appearance\HdPortraitSelection.cs" Link="Appearance\HdPortraitSelection.cs" />
     <Compile Include="..\Persistence\IStorageFileSystem.cs" Link="Persistence\IStorageFileSystem.cs" />
+    <Compile Include="..\Persistence\StorageDocument.cs" Link="Persistence\StorageDocument.cs" />
     <Compile Include="..\Persistence\FavoriteEventStore.cs" Link="Persistence\FavoriteEventStore.cs" />
     <Compile Include="..\Persistence\SaveProfileKey.cs" Link="Persistence\SaveProfileKey.cs" />
     <Compile Include="..\Domain\WeddingMemento.cs" Link="Domain\WeddingMemento.cs" />

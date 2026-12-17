@@ -329,6 +329,40 @@ internal static class Stage2Checks
             && ClassifyAt(baseState, "313/!t 600 2600") == EncounterClue.None
             && ClassifyAt(baseState, "314/!G TIME 600 2600") == EncounterClue.None,
             "Permanently impossible positive or negated time intervals yield EncounterClue.None");
+        Assert(ClassifyAt(afternoonState, "315/t 900 1700/!t 1200 2000") == EncounterClue.ReadyForTiming
+            && ClassifyAt(afternoonState, "316/G TIME 900 1700, !TIME 1200 2000") == EncounterClue.ReadyForTiming,
+            "The only shared window was this morning, even if each condition still has a future match");
+        Assert(ClassifyAt(baseState, "317/t 900 1100/G TIME 1300 1600") == EncounterClue.None
+            && ClassifyAt(baseState, "318/t 900 1700/!G TIME 900 1700") == EncounterClue.None
+            && ClassifyAt(baseState, "319/t 955 959") == EncounterClue.None,
+            "Disjoint, excluded and unreachable ten-minute windows never give a clue");
+        Assert(ClassifyAt(afternoonState, "320/t 900 1700/G ANY \"TIME 900 1100\" \"TIME 1800 2100\"") == EncounterClue.ReadyForTiming
+            && ClassifyAt(afternoonState, "321/t 900 1900/G ANY \"TIME 900 1100\" \"TIME 1800 2100\"") == EncounterClue.AvailableToday
+            && ClassifyAt(afternoonState, "322/t 1000 1600/G !ANY \"TIME 900 1450\" \"TIME 1500 1700\"") == EncounterClue.None,
+            "ANY unions time windows, !ANY excludes the full union before intersecting other gates");
+        Assert(ClassifyAt(afternoonState, "323/t 900 1700/!G TIME 1200 2000, SEASON spring") == EncounterClue.ReadyForTiming
+            && ClassifyAt(afternoonState, "324/t 900 1700/!G TIME 1200 2000, SEASON winter") == EncounterClue.AvailableToday
+            && ClassifyAt(afternoonState, "325/!G !TIME 900 1400, !TIME 1800 1900") == EncounterClue.AvailableToday,
+            "Outer negation complements the whole query, including daily gates");
+        Assert(ClassifyAt(afternoonState, "326/G ANY \"TIME 900 1100\" \"TIME 1800 2100, SEASON winter\"") == EncounterClue.ReadyForTiming
+            && ClassifyAt(afternoonState, "327/t 1700 2000/G ANY \"TIME 900 1100\" \"TIME 1800 2100, PLAYER_HEARTS Current Abigail 10\"") == EncounterClue.None,
+            "A branch closed by daily or long-term requirements cannot supply today's time window");
+        Assert(ClassifyAt(afternoonState, "328/t 1000 1500/G TIME 1500 2000") == EncounterClue.AvailableToday
+            && ClassifyAt(afternoonState, "329/t 2600 2600") == EncounterClue.AvailableToday
+            && ClassifyAt(baseState with { Time = null }, "330/G TIME 600") == EncounterClue.None,
+            "Current time and day end are inclusive, and an unknown clock cannot confirm a time gate");
+
+        // Check both sides of the 64-bit boundary as well as every other ten-minute tick.
+        for (int minutes = 6 * 60; minutes <= 26 * 60; minutes += 10)
+        {
+            int tick = minutes / 60 * 100 + minutes % 60;
+            var atTick = baseState with { Time = tick };
+            int nextTick = tick % 100 == 50 ? tick + 50 : tick + 10;
+            Assert(ClassifyAt(atTick, $"331/t {tick} {tick}") == EncounterClue.AvailableToday
+                && ClassifyAt(atTick, $"332/t {tick} {tick}/G !TIME {tick} {tick}") == EncounterClue.None
+                && (tick == 2600 || ClassifyAt(atTick with { Time = nextTick }, $"333/G TIME {tick} {tick}") == EncounterClue.ReadyForTiming),
+                $"Inclusive and negated point windows at {tick}");
+        }
     }
 
     private static void CheckStoryQuotes(Func<string, string[]> splitArgs)
@@ -655,6 +689,30 @@ internal static class Stage2Checks
         Assert(hud.Opacity == 0f, "HUD fades out again on idle");
         hud.NotifyActivity(); // theater shortcut pressed!
         Assert(hud.Opacity == 1f && hud.IsVisible, "Theater key activity immediately restores HUD opacity to 1.0");
+
+        object scene = new();
+        hud.UpdateScene(scene, true, 134, 38, true);
+        hud.UpdateScene(scene, true, 134, 38, true);
+        Assert(hud.IsCurrent(scene) && !hud.IsVisible, "First frame and stationary pointer on a previous button stay hidden");
+        hud.NotifyActivity();
+        hud.UpdateScene(scene, true, 600, 450, false);
+        Assert(!hud.IsVisible, "Keyboard, controller and mouse away from controls do not reveal hidden bars");
+        hud.UpdateScene(scene, true, 143, 38, true);
+        for (int i = 0; i < 300; i++) hud.UpdateScene(scene, true, 143, 38, true);
+        Assert(hud.Opacity == 1f, "Hover reveals both bars and keeps them visible indefinitely");
+        for (int i = 0; i < TheaterHudState.IdleDelayTicks; i++) hud.UpdateScene(scene, true, i, 430, false);
+        Assert(hud.Opacity == 1f, "Leaving the control area starts the ordinary delay");
+        for (int i = 0; i < TheaterHudState.FadeDurationTicks / 2; i++) hud.UpdateScene(scene, true, i, 430, false);
+        Assert(hud.Opacity is > 0.49f and < 0.51f, "Motion in the scene does not restart a fade");
+        hud.UpdateScene(scene, true, 123, 38, true);
+        Assert(hud.Opacity == 1f, "Re-entering a control bar cancels the fade");
+        object repeat = new();
+        hud.UpdateScene(repeat, true, 123, 38, true);
+        Assert(!hud.IsCurrent(scene) && !hud.IsVisible, "Repeating the same story starts with a new hidden bar");
+        hud.UpdateScene(repeat, false, 123, 38, true);
+        Assert(hud.IsVisible, "Disabling the setting restores normal display");
+        hud.Reset();
+        Assert(!hud.HasScene && !hud.IsCurrent(repeat), "Returning to title forgets the old scene");
     }
 
     private static ResolvedEvent Event(string location, string rawKey, string script)

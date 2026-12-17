@@ -79,7 +79,7 @@ internal sealed class GalleryMomentsMenu : IClickableMenu
         {
             foreach (EventIdentity favId in context.Favorites.All())
             {
-                if (context.Catalog.Find(favId) is { Kind: not StoryKind.Internal } entry)
+                if (context.Catalog.Find(favId) is { IsStory: true } entry)
                     items.Add(new MomentItem(entry.Resolved.Identity, entry, null));
             }
         }

@@ -43,6 +43,24 @@ internal sealed class ReplaySnapshot
         private readonly AttachmentState?[]? attachments = (item as Tool)?.attachments?
             .Select(value => value is null ? null : new AttachmentState(value, value.Stack, value.Quality, value.uses.Value)).ToArray();
 
+        internal bool Matches()
+        {
+            if (item.Stack != stack || item.Quality != quality || item.modData.Pairs.Count() != data.Length
+                || data.Any(p => !item.modData.TryGetValue(p.Key, out var value) || p.Value != value)) return false;
+            if (item is not Tool tool) return true;
+            if (tool.UpgradeLevel != upgrade || (tool.attachments?.Count ?? 0) != (attachments?.Length ?? 0)) return false;
+            if (attachments == null) return true;
+            for (int i = 0; i < attachments.Length; i++)
+            {
+                var expected = attachments[i];
+                var actual = tool.attachments![i];
+                if (!ReferenceEquals(actual, expected?.Instance)) return false;
+                if (expected != null && (actual.Stack != expected.Stack || actual.Quality != expected.Quality
+                    || actual.uses.Value != expected.Uses)) return false;
+            }
+            return true;
+        }
+
         internal void Restore()
         {
             if (item.Stack != stack) item.Stack = stack;
@@ -104,11 +122,81 @@ internal sealed class ReplaySnapshot
     private HashSet<string> LocationsVisited { get; init; } = [];
     private Dictionary<string, uint> Stats { get; init; } = [];
     private Dictionary<string, (Buff Instance, int MillisecondsDuration)> Buffs { get; init; } = [];
-    private (Furniture Furniture, bool IsOn)[] Fireplaces { get; init; } = [];
+    private List<(Furniture Furniture, bool IsOn)> Fireplaces { get; init; } = [];
+    private readonly Dictionary<GameLocation, (string? Key, GameLocation.afterQuestionBehavior? After)> questions =
+        new(ReferenceEqualityComparer.Instance);
+    private bool IsQuestion { get; init; }
+    private bool DialogueUp { get; init; }
+    private bool DialogueTyping { get; init; }
+    private int CurrentQuestion { get; init; }
+    private Game1.afterFadeFunction? AfterDialogues { get; init; }
+
+    internal void RestoreDialogueState()
+    {
+        Game1.isQuestion = IsQuestion;
+        Game1.dialogueUp = DialogueUp;
+        Game1.dialogueTyping = DialogueTyping;
+        Game1.currentQuestionChoice = CurrentQuestion;
+        Game1.afterDialogues = AfterDialogues;
+        foreach (var (location, state) in questions)
+        {
+            location.lastQuestionKey = state.Key;
+            location.afterQuestion = state.After;
+        }
+    }
+
+    internal void TrackScene(GameLocation? scene)
+    {
+        if (scene == null || !questions.TryAdd(scene, (scene.lastQuestionKey, scene.afterQuestion))
+            || scene is not DecoratableLocation location) return;
+        foreach (var item in location.furniture)
+            if (item.furniture_type.Value == Furniture.fireplace && !Fireplaces.Any(f => ReferenceEquals(f.Furniture, item)))
+                Fireplaces.Add((item, item.IsOn));
+    }
+
+    internal DirectorBaseline OriginalFlags => new(EventsSeen, DialogueAnswers, MailReceived,
+        ActiveDialogueEvents.Keys.ToHashSet(StringComparer.Ordinal));
+
+    internal void VerifyDirectorState(bool position)
+    {
+        Farmer player = Game1.player;
+        if (player.Money != Money || player.team.totalMoneyEarned.Value != TotalMoneyEarned
+            || !EventsSeen.SetEquals(player.eventsSeen) || !DialogueAnswers.SetEquals(player.dialogueQuestionsAnswered)
+            || !MailReceived.SetEquals(player.mailReceived) || !MailForTomorrow.SetEquals(player.mailForTomorrow)
+            || !Mailbox.SequenceEqual(player.mailbox) || !TriggerActionsRun.SetEquals(player.triggerActionsRun)
+            || player.activeDialogueEvents.Count() != ActiveDialogueEvents.Count
+            || ActiveDialogueEvents.Any(p => !player.activeDialogueEvents.TryGetValue(p.Key, out int v) || p.Value != v)
+            || !player.questLog.SequenceEqual(Quests.Select(q => q.Quest))
+            || player.friendshipData.Count() != Friendships.Count
+            || Friendships.Any(pair => !player.friendshipData.TryGetValue(pair.Key, out Friendship f)
+                || FriendshipState.Capture(f) != pair.Value)
+            || player.Items.Count < Items.Length || player.Items.Skip(Items.Length).Any(item => item != null)
+            || Items.Where((item, i) => !ReferenceEquals(player.Items[i], item?.Instance) || item?.Matches() == false).Any()
+            || player.buffs.AppliedBuffs.Count != Buffs.Count
+            || Buffs.Any(pair => !player.buffs.AppliedBuffs.TryGetValue(pair.Key, out var actual)
+                || !ReferenceEquals(actual, pair.Value.Instance) || actual.millisecondsDuration != pair.Value.MillisecondsDuration)
+            || Fireplaces.Any(pair => pair.Furniture.IsOn != pair.IsOn)
+            || Game1.timeOfDay != Time || Game1.year != Year || Game1.dayOfMonth != Day || Game1.currentSeason != Season
+            || position && (Game1.currentLocation != Location || player.Position != Position || player.FacingDirection != Facing))
+            throw new InvalidOperationException("Director player state does not match the pre-show snapshot.");
+    }
 
     /// <param name="scene">The replay location; native event setup can light its real fireplace.</param>
-    internal static ReplaySnapshot Capture(GameLocation? scene = null) => new()
+    internal static ReplaySnapshot Capture(GameLocation? scene = null)
     {
+        ReplaySnapshot snapshot = CapturePlayer();
+        snapshot.TrackScene(Game1.currentLocation);
+        snapshot.TrackScene(scene);
+        return snapshot;
+    }
+
+    private static ReplaySnapshot CapturePlayer() => new()
+    {
+        IsQuestion = Game1.isQuestion,
+        DialogueUp = Game1.dialogueUp,
+        DialogueTyping = Game1.dialogueTyping,
+        CurrentQuestion = Game1.currentQuestionChoice,
+        AfterDialogues = Game1.afterDialogues,
         LocationName = Game1.currentLocation.NameOrUniqueName,
         Location = Game1.currentLocation,
         Tile = Game1.player.Tile,
@@ -169,10 +257,7 @@ internal sealed class ReplaySnapshot
         SongsHeard = Game1.player.songsHeard.ToHashSet(StringComparer.Ordinal),
         LocationsVisited = Game1.player.locationsVisited.ToHashSet(StringComparer.Ordinal),
         Stats = Game1.player.stats.Values.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase),
-        Buffs = Game1.player.buffs.AppliedBuffs.ToDictionary(pair => pair.Key, pair => (pair.Value, pair.Value.millisecondsDuration)),
-        Fireplaces = scene is DecoratableLocation decoratable
-            ? decoratable.furniture.Where(item => item.furniture_type.Value == Furniture.fireplace).Select(item => (item, item.IsOn)).ToArray()
-            : []
+        Buffs = Game1.player.buffs.AppliedBuffs.ToDictionary(pair => pair.Key, pair => (pair.Value, pair.Value.millisecondsDuration))
     };
 
     internal void RestorePlayer()
@@ -261,6 +346,12 @@ internal sealed class ReplaySnapshot
         Game1.player.orientationBeforeEvent = OrientationBeforeEvent;
         Game1.player.locationBeforeForcedEvent.Value = LocationBeforeForcedEvent;
         Game1.player.faceDirection(Facing);
+        RestorePresentation();
+    }
+
+    internal void RestorePresentation()
+    {
+        RestoreDialogueState();
         Game1.fadeToBlack = false;
         Game1.fadeIn = false;
         Game1.globalFade = false;

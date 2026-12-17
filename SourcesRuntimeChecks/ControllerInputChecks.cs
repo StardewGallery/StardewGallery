@@ -77,6 +77,7 @@ internal static class ControllerInputChecks
         object state = Page("Detail");
         var menu = (IClickableMenu)FormatterServices.GetUninitializedObject(Type("GalleryEventDetailMenu"));
         Set(menu, "state", state); Set(menu, "context", View()); Set(menu, "menuScale", 1f);
+        Set(menu, "entry", FormatterServices.GetUninitializedObject(Type("GalleryEvent")));
         Set(menu, "referenceLinks", Activator.CreateInstance(Type("GalleryEventDetailMenu").GetField("referenceLinks", Flags)!.FieldType));
         Set(menu, "backBounds", new Rectangle(700, 810, 300, 72));
         Call(menu, "BuildClickableComponents");

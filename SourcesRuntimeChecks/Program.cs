@@ -1,7 +1,7 @@
 using System.Reflection;
 using System.Runtime.Loader;
 
-string[] modes = ["--assembly", "--replay", "--replay-effects", "--replay-weather", "--replay-speed", "--controller", "--controller-input", "--keyboard-input", "--gallery-drafts", "--conditions", "--save-data", "--stage2", "--stage3", "--stage4"];
+string[] modes = ["--assembly", "--director", "--replay", "--replay-effects", "--replay-weather", "--replay-speed", "--controller", "--controller-input", "--keyboard-input", "--gallery-drafts", "--conditions", "--save-data", "--stage2", "--stage3", "--stage4"];
 if (args is not [_, var selected, _] || !Directory.Exists(args[0]) || !modes.Contains(selected))
     throw new ArgumentException("Pass the SMAPI game directory, then one of " + string.Join(", ", modes)
         + " followed by the built mod DLL; also supply -p:GamePath when building.");
@@ -29,6 +29,7 @@ switch (selected)
     case "--gallery-drafts": GalleryDraftChecks.Run(LoadMod(), game); break;
     case "--conditions": ConditionParityChecks.Run(LoadMod()); break;
     case "--save-data": SaveDataChecks.Run(LoadMod()); break;
+    case "--director": ReplayStage2Checks.Run(LoadMod(), game, directorOnly: true); break;
     case "--stage2": ReplayStage2Checks.Run(LoadMod(), game); break;
     case "--stage3": Stage3RuntimeChecks.Run(LoadMod(), game); break;
     case "--stage4": Stage4RuntimeChecks.Run(LoadMod(), game); break;

@@ -10,6 +10,8 @@ internal sealed class GalleryApplication(IModHelper helper, IMonitor monitor, Ga
     GalleryPhotos photos, ReplayService replay, Func<bool> isUnlocked, Action toggleUnlock, ICharacterAppearance appearance,
     Func<ResolvedEvent, EventSourceDisplay> sourceDetails, EventNameStore names, FavoriteEventStore? favorites = null) : IGalleryNavigation
 {
+    internal DirectorScriptStore? Scripts { get; init; }
+    private DirectorDraft? recentDirector;
     internal Func<bool>? ShowControllerEvents { get; init; }
     internal Func<ExploredBranchStore?>? ExploredBranches { get; init; }
     internal Func<StoryChronicleStore?>? ChronicleFor { get; init; }
@@ -23,7 +25,7 @@ internal sealed class GalleryApplication(IModHelper helper, IMonitor monitor, Ga
     private static PinyinTable? pinyin;
     private static bool pinyinFailed;
 
-    internal static bool OwnsMenu(IClickableMenu? menu) => menu is GalleryMenu or GalleryCharacterMenu or GalleryQueryMenu or GalleryMomentsMenu or GalleryEventDetailMenu or GalleryPrerequisiteMenu or GalleryPhotoMenu or GalleryToolMenu;
+    internal static bool OwnsMenu(IClickableMenu? menu) => menu is GalleryMenu or GalleryDirectorMenu or GalleryCharacterMenu or GalleryQueryMenu or GalleryMomentsMenu or GalleryEventDetailMenu or GalleryPrerequisiteMenu or GalleryPhotoMenu or GalleryToolMenu;
 
     internal void Open() => OpenWithReturn(null);
 
@@ -73,7 +75,7 @@ internal sealed class GalleryApplication(IModHelper helper, IMonitor monitor, Ga
         }
         AdoptFormerEntries(snapshot);
         view = new(snapshot, helper.Translation, textures, photos, this, isUnlocked, entry => replay.Access(entry, snapshot))
-            { Names = names, Favorites = favorites, Appearance = appearance, EventSource = sourceDetails, Pinyin = LoadPinyin(),
+            { Names = names, Scripts = Scripts, DirectorService = replay, Favorites = favorites, Appearance = appearance, EventSource = sourceDetails, Pinyin = LoadPinyin(),
               ShowControllerEvents = ShowControllerEvents?.Invoke() == true,
               Branches = ExploredBranches?.Invoke(), Chronicle = ChronicleFor?.Invoke(), Jukebox = Jukebox, ScenicPins = ScenicPins, ScenicRenderer = ScenicRenderer };
     }
@@ -115,7 +117,7 @@ internal sealed class GalleryApplication(IModHelper helper, IMonitor monitor, Ga
             }
         }
     }
-    internal void Reset() { Jukebox?.StopForScreen(); externalReturn = null; view = null; history.Reset(); }
+    internal void Reset() { recentDirector = null; Jukebox?.StopForScreen(); externalReturn = null; view = null; history.Reset(); }
 
     internal void OnLocaleChanged(bool isCurrentScreenGalleryOpen)
     {
@@ -140,6 +142,42 @@ internal sealed class GalleryApplication(IModHelper helper, IMonitor monitor, Ga
         ReleaseInput();
         history.SwitchTab(tab);
         ShowCurrent();
+    }
+
+    public void OpenDirector(string? character = null, EventIdentity? start = null)
+    {
+        if (view == null || Scripts == null || !replay.DirectorEntry.Allowed) return;
+        if (start is { } id)
+        {
+            if (view.Catalog.Find(id) is not { IsStory: true } story) return;
+            if (story.Kind == StoryKind.Ordinary) character = null;
+            else if (!story.Ownership.Owners.Any(o => o.Name == character))
+                character = story.Ownership.Owners.FirstOrDefault()?.Name;
+        }
+        Scripts.Refresh();
+        foreach (var (current, former) in NativeGlobalEventCopies.FormerTrailerCopies(view.Catalog))
+            Scripts.Adopt(current, former);
+        var draft = character == null && start == null && recentDirector != null
+            ? recentDirector : new DirectorDraft { Start = start };
+        recentDirector = draft;
+        Navigate(new(GalleryPage.Director) { CharacterName = character, Director = draft,
+            OriginTab = history.Current?.OriginTab ?? GalleryBookTab.Villagers });
+    }
+
+    internal string DirectorTitle(DirectorNode node, string? character)
+        => view?.DirectorTitle(node, character) ?? node.Entry.EventId;
+    internal string DirectorName(string name) => view?.Characters.Get(name) ?? name;
+
+    public void StartDirector(DirectorScript script)
+    {
+        if (history.Current?.Page != GalleryPage.Director || !replay.DirectorEntry.Allowed) return;
+        ReleaseInput();
+        replay.RequestDirector(script, () =>
+        {
+            if (!Context.IsWorldReady) return;
+            PrepareSession();
+            ShowCurrent();
+        });
     }
 
     public void OpenMoments() => Navigate(new(GalleryPage.Moments) { OriginTab = GalleryBookTab.Moments });
@@ -168,12 +206,17 @@ internal sealed class GalleryApplication(IModHelper helper, IMonitor monitor, Ga
     }
     public void Rename(EventIdentity identity)
     {
-        if (view?.Catalog.Find(identity) is not { Kind: not StoryKind.Internal } && view?.Catalog.FindPrerequisite(identity.EventId)?.Identity != identity) return;
+        if (view is null) return;
+        GalleryEvent? entry = view.Catalog.Find(identity);
+        if (entry?.IsControllerEvent == true || entry?.IsStory != true && view.Catalog.FindPrerequisite(identity.EventId)?.Identity != identity) return;
         Navigate(new(GalleryPage.Rename) { Event = identity });
     }
+    private bool CanOpenDetail(GalleryEvent? entry, bool fromIndex) => entry is { Kind: not StoryKind.Internal }
+        && (!entry.IsControllerEvent || fromIndex && view?.ShowControllerEvents == true && ShowControllerEvents?.Invoke() == true);
+
     public void OpenEvent(EventIdentity identity)
     {
-        if (view?.Catalog.Find(identity) is not { Kind: not StoryKind.Internal }) return;
+        if (!CanOpenDetail(view?.Catalog.Find(identity), history.Current?.Page == GalleryPage.Query)) return;
         GalleryBookTab tab = history.Current?.Page switch
         {
             GalleryPage.Query => GalleryBookTab.StoryIndex,
@@ -185,13 +228,13 @@ internal sealed class GalleryApplication(IModHelper helper, IMonitor monitor, Ga
     }
     public void OpenPhotos(EventIdentity identity)
     {
-        if (!WeddingMemento.IsWeddingIdentity(identity) && view?.Catalog.Find(identity) is not { Kind: not StoryKind.Internal }) return;
+        if (!WeddingMemento.IsWeddingIdentity(identity) && view?.Catalog.Find(identity)?.IsStory != true) return;
         Navigate(new(GalleryPage.Photos) { Event = identity });
     }
     public void Replay(EventIdentity identity, ReplayForkOption? forkOverride = null)
     {
         if (WeddingMemento.IsWeddingIdentity(identity)) return;
-        if (view?.Catalog.Find(identity) is not { } entry) return;
+        if (view?.Catalog.Find(identity) is not { IsStory: true } entry) return;
         ReleaseInput(); replay.Request(entry, ShowCurrent, forkOverride);
     }
     public void ToggleUnlock() => toggleUnlock();
@@ -228,19 +271,29 @@ internal sealed class GalleryApplication(IModHelper helper, IMonitor monitor, Ga
     private void ShowCurrent()
     {
         if (view is null || history.Current is not { } page || !Context.IsWorldReady) return;
+        if (page.Page == GalleryPage.Director && !replay.DirectorEntry.Allowed) { Back(); return; }
         if (page.Page == GalleryPage.Album && !view.Catalog.Characters.Any(character => character.Name == page.CharacterName)
             || page.Page == GalleryPage.Prerequisite && view.Catalog.FindPrerequisite(page.PrerequisiteId!) is null) { Back(); return; }
-        // An already-open name editor may finish or cancel after its event leaves the current catalog.
-        // The catalog still governs every content page and replay entry point.
-        if (page.Page != GalleryPage.Rename
-            && !(page.Page == GalleryPage.Photos && page.Event is { } photoId && WeddingMemento.IsWeddingIdentity(photoId))
-            && page.Event is { } identity && view.Catalog.Find(identity) is not { Kind: not StoryKind.Internal }) { Back(); return; }
+        if (page.Event is { } identity)
+        {
+            GalleryEvent? entry = view.Catalog.Find(identity);
+            bool allowed = page.Page switch
+            {
+                // An open name draft can outlive its catalog entry, but never edit a controller event.
+                GalleryPage.Rename => entry?.IsControllerEvent != true,
+                GalleryPage.Photos => WeddingMemento.IsWeddingIdentity(identity) || entry?.IsStory == true,
+                GalleryPage.Detail => CanOpenDetail(entry, page.OriginTab == GalleryBookTab.StoryIndex),
+                _ => entry?.IsStory == true
+            };
+            if (!allowed) { Back(); return; }
+        }
         Game1.activeClickableMenu = page.Page switch
         {
             GalleryPage.Home => new GalleryMenu(view, page),
             GalleryPage.Album => new GalleryCharacterMenu(view, page),
             GalleryPage.Query => new GalleryQueryMenu(view, page),
             GalleryPage.Moments => new GalleryMomentsMenu(view, page),
+            GalleryPage.Director => new GalleryDirectorMenu(view, page),
             GalleryPage.Detail => new GalleryEventDetailMenu(view, page, GalleryConditionPresentation.Build(view.Catalog.Find(page.Event!.Value)!, helper.Translation)),
             GalleryPage.Photos => new GalleryPhotoMenu(view, page),
             GalleryPage.Filters => new GalleryFilterMenu(view, page),

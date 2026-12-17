@@ -25,11 +25,13 @@ internal sealed class GalleryCharacterPanel(
     internal void Prepare() => appearance.Prepare(character.Name, CharacterVisual.Sprite);
 
     internal void DrawPhoto(SpriteBatch b, float menuScale, int drawOffsetX, int drawOffsetY)
+        => DrawPhotoAt(b, menuScale, drawOffsetX, drawOffsetY, Bounds(GallerySpreadLayout.PortraitBounds));
+
+    internal void DrawPhotoAt(SpriteBatch b, float menuScale, int drawOffsetX, int drawOffsetY, Rectangle photo)
     {
         if (b?.GraphicsDevice is not { } device)
             return;
 
-        Rectangle photo = Bounds(GallerySpreadLayout.PortraitBounds);
         Rectangle backdrop = GalleryDrawing.Inset(photo, -4, -4);
         Rectangle previousScissor = device.ScissorRectangle;
         RasterizerState? previousRasterizer = device.RasterizerState;

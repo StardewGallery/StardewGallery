@@ -32,7 +32,7 @@ try {
     Invoke-Step 'Build the runtime checks' { dotnet build SourcesRuntimeChecks/StardewGallery.SourcesRuntimeChecks.csproj -c Release "-p:GamePath=$game" }
     $dll = Join-Path $root 'bin/Release/net6.0/StardewGallery.dll'
     # Each mode loads the built DLL in a fresh process.
-    foreach ($mode in @('--assembly', '--replay', '--replay-effects', '--replay-weather', '--replay-speed', '--controller-input', '--keyboard-input', '--gallery-drafts', '--conditions', '--save-data', '--stage2', '--stage3', '--stage4')) {
+    foreach ($mode in @('--assembly', '--replay', '--replay-effects', '--replay-weather', '--replay-speed', '--controller-input', '--keyboard-input', '--gallery-drafts', '--conditions', '--save-data', '--stage2', '--stage3', '--stage4', '--director')) {
         Invoke-Step "Runtime checks $mode" { dotnet run --no-build --project SourcesRuntimeChecks/StardewGallery.SourcesRuntimeChecks.csproj -c Release -- $game $mode $dll }
     }
     $version = (Get-Content -LiteralPath (Join-Path $root 'manifest.json') -Raw | ConvertFrom-Json).Version
@@ -42,6 +42,6 @@ try {
     }
     Invoke-Step 'Package and hash' { & (Join-Path $PSScriptRoot 'Package-Release.ps1') -Destination $Destination }
     Write-Host "All checks passed for $version. Package: $Destination" -ForegroundColor Green
-    Write-Host 'In-game acceptance is still required; see docs/RELEASE_2.10.0_ACCEPTANCE.md.'
+    Write-Host 'In-game acceptance is still required. See docs/DIRECTOR_MODE_ACCEPTANCE.md and the current release checklist.'
 }
 finally { Pop-Location }

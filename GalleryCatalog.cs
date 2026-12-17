@@ -16,6 +16,7 @@ internal sealed record GalleryEvent(
 {
     public StoryKind Kind { get; init; } = StoryKind.Ordinary;
     public bool IsControllerEvent { get; init; }
+    internal bool IsStory => Kind != StoryKind.Internal && !IsControllerEvent;
     public IReadOnlyList<string> RelatedNpcNames { get; init; } = Ownership.Owners.Select(owner => owner.Name).ToArray();
     public string? ClassificationReason { get; init; }
     public string Identity => Resolved.Identity.StorageKey;
@@ -50,7 +51,7 @@ internal sealed record GalleryCatalog(
     internal IReadOnlyList<PrerequisiteEvent> Prerequisites { get; init; } = [];
     internal PrerequisiteEvent? FindPrerequisite(string id) => Prerequisites.FirstOrDefault(entry => entry.EventId == id);
     internal IEnumerable<GalleryEvent> AllEntries => Events.Concat(ExcludedEvents);
-    internal IEnumerable<GalleryEvent> StoryEntries => AllEntries.Where(entry => entry.Kind != StoryKind.Internal && !entry.IsControllerEvent);
+    internal IEnumerable<GalleryEvent> StoryEntries => AllEntries.Where(entry => entry.IsStory);
     internal IEnumerable<GalleryEvent> SearchableEntries(bool includeControllerEvents)
         => AllEntries.Where(entry => entry.Kind != StoryKind.Internal && (includeControllerEvents || !entry.IsControllerEvent));
     internal GalleryEvent? Find(EventIdentity identity) => AllEntries.FirstOrDefault(entry => entry.Resolved.Identity == identity);

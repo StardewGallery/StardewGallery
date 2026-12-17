@@ -58,10 +58,12 @@ internal sealed class ModConfig
         set => pauseSceneKeys = value ?? KeybindList.Parse("H, RightStick");
     }
 
-    private KeybindList portraitCompareKeys = new(SButton.V);
-    public KeybindList PortraitCompareKeys
+    public bool HideReplayControlsOnStart { get; set; }
+
+    private string replayPortraitMode = ReplayPortraitRules.Modded;
+    public string ReplayPortraitMode
     {
-        get => portraitCompareKeys;
-        set => portraitCompareKeys = value ?? new(SButton.V);
+        get => replayPortraitMode;
+        set => replayPortraitMode = ReplayPortraitRules.NormalizeMode(value);
     }
 }

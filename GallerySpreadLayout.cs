@@ -74,6 +74,9 @@ internal static class GallerySpreadLayout
     }
 
     internal static (int X, int Y, int Width, int Height) HomeSearchBounds => (168, 118, 390, 48);
+    internal static (int X, int Y, int Width, int Height) HomeDirectorBounds => (572, 118, 224, 48);
+    internal static (int X, int Y, int Width, int Height) AlbumDirectorBounds => (955, 814, 240, 52);
+    internal static (int X, int Y, int Width, int Height) DetailDirectorBounds => (983, 812, 246, 56);
     internal static (int X, int Y, int Width, int Height) HomeVolumeBounds => (948, 118, 520, 48);
     internal static (int X, int Y, int Width, int Height) HomeUnlockBounds => (1236, 770, 248, 48);
 
@@ -173,8 +176,8 @@ internal static class GallerySpreadLayout
     // Event detail (option C): favourite / rename inside metadata header, big back / replay footer buttons.
     internal static (int X, int Y, int Width, int Height) DetailFavoriteBounds => (755, 246, 204, 42);
     internal static (int X, int Y, int Width, int Height) DetailRenameBounds => (971, 246, 209, 42);
-    internal static (int X, int Y, int Width, int Height) DetailBackBounds => (755, 812, 340, 56);
-    internal static (int X, int Y, int Width, int Height) DetailReplayBounds => (1125, 812, 340, 56);
+    internal static (int X, int Y, int Width, int Height) DetailBackBounds => (745, 812, 220, 56);
+    internal static (int X, int Y, int Width, int Height) DetailReplayBounds => (1247, 812, 238, 56);
 
     // Atlas order is check, cross, question. Unknown must not use the cross.
     internal static (int X, int Y, int Width, int Height) ConditionCheckSource => (0, 0, IconSize, IconSize);

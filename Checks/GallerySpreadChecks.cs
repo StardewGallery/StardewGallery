@@ -198,7 +198,11 @@ internal static class GallerySpreadChecks
         Disjoint("Detail title, header, condition heading, viewport, footer and track", detailRegions);
         Contains(GallerySpreadLayout.FooterBounds, GallerySpreadLayout.DetailBackBounds, "Detail back button");
         Contains(GallerySpreadLayout.FooterBounds, GallerySpreadLayout.DetailReplayBounds, "Detail replay button");
-        Disjoint("Detail footer buttons", GallerySpreadLayout.DetailBackBounds, GallerySpreadLayout.DetailReplayBounds);
+        Contains(GallerySpreadLayout.FooterBounds, GallerySpreadLayout.DetailDirectorBounds, "Director detail action");
+        Disjoint("Detail footer buttons", GallerySpreadLayout.DetailBackBounds, GallerySpreadLayout.DetailDirectorBounds, GallerySpreadLayout.DetailReplayBounds);
+        Disjoint("Home director access", GallerySpreadLayout.HomeSearchBounds, GallerySpreadLayout.HomeDirectorBounds, GallerySpreadLayout.HomeVolumeBounds);
+        Disjoint("Album director access", GallerySpreadLayout.AlbumBackBounds, GallerySpreadLayout.AlbumDirectorBounds,
+            GallerySpreadLayout.RightPagePrevBounds, GallerySpreadLayout.RightPageNextBounds);
         Check(GallerySpreadLayout.FooterBaseline >= GallerySpreadLayout.FooterBounds.Y
             && GallerySpreadLayout.FooterBaseline < GallerySpreadLayout.FooterBounds.Y + GallerySpreadLayout.FooterBounds.Height,
             "Footer baseline escaped footer.");

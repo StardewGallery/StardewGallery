@@ -52,8 +52,7 @@ internal sealed class EventSourceDiagnostics(EventDefinitionSources definitions,
                 Origin = origin,
                 Location = location.NameOrUniqueName,
                 Keys = keys
-            }, monitor);
-            monitor.Log("Source evidence written to " + Path.Combine(GalleryDiagnostics.DirectoryPath, "event-source-latest.json"), LogLevel.Info);
+            }, monitor, path => "Source evidence written to " + path);
         }
         catch (Exception error)
         {

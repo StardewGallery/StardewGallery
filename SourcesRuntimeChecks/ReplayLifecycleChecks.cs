@@ -29,7 +29,7 @@ internal static class ReplayLifecycleChecks
             failSafes = 0;
             exitCalls = 0;
             exitSawProtectionActive = false;
-            // The rollback itself (backup copy and SaveGame.Load) is outside this fixture; count requests instead.
+            // Backup verification and the load/title handoff have separate fixtures. Count timeout requests here.
             harmony.Patch(AccessTools.Method(coordinatorType, "FailSafe"), prefix: new HarmonyMethod(typeof(ReplayLifecycleChecks), nameof(CountFailSafe)));
             object coordinator = FormatterServices.GetUninitializedObject(coordinatorType);
             AccessTools.Field(coordinatorType, "snapshot").SetValue(coordinator, FormatterServices.GetUninitializedObject(snapshotType));
@@ -58,7 +58,7 @@ internal static class ReplayLifecycleChecks
             Game1.currentLocation = home;
             home.currentEvent = stuckEvent;
 
-            object sameLocSnapshot = FormatterServices.GetUninitializedObject(snapshotType);
+            object sameLocSnapshot = Activator.CreateInstance(snapshotType, nonPublic: true)!;
             AccessTools.Property(snapshotType, "Location").SetValue(sameLocSnapshot, home);
             object sameLocCoord = FormatterServices.GetUninitializedObject(coordinatorType);
             AccessTools.Field(coordinatorType, "snapshot").SetValue(sameLocCoord, sameLocSnapshot);

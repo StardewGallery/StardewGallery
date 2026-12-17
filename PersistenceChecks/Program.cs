@@ -4,6 +4,9 @@ string tempRoot = Path.Combine(Path.GetTempPath(), "sg-persist-checks-" + Guid.N
 Directory.CreateDirectory(tempRoot);
 try
 {
+    ReplayBackupChecks.Run(tempRoot);
+    DirectorStoreChecks.Run(tempRoot);
+    StorageRecoveryChecks.Run(tempRoot);
     ScenicPinChecks.Run();
     ExploredBranchChecks.Run();
     StoryChronicleChecks.Run(tempRoot);
@@ -22,6 +25,11 @@ try
     Check(ReplayBackupRetention.Retain(["D", "C", "B", "A"]).SequenceEqual(["D", "C"]), "stale 4 keep newest 2");
     Check(ReplayBackupRetention.Discard(["D", "C", "B", "A"]).SequenceEqual(["B", "A"]), "discard old");
     Console.WriteLine("Stardew Gallery persistence checks passed.");
+}
+catch (Exception error)
+{
+    Console.Error.WriteLine(error);
+    Environment.ExitCode = 1;
 }
 finally
 {

@@ -199,6 +199,20 @@ internal static class ReplaySnapshotChecks
         buff.millisecondsDuration = 25;
         farmer.Items[3] = new StardewValley.Object("388", 7);
         restore.Invoke(snapshot, null);
+        var verify = snapshot.GetType().GetMethod("VerifyDirectorState", Members)!;
+        void ExpectMismatch(string name)
+        {
+            try { verify.Invoke(snapshot, [false]); Check(false, name); }
+            catch (TargetInvocationException error) when (error.InnerException is InvalidOperationException) { Check(true, name); }
+        }
+        verify.Invoke(snapshot, [false]);
+        bait.uses.Value++;
+        ExpectMismatch("director verification detects consumed bait even on the original rod");
+        restore.Invoke(snapshot, null);
+        buff.millisecondsDuration--;
+        ExpectMismatch("director verification detects changed buff duration");
+        restore.Invoke(snapshot, null);
+        verify.Invoke(snapshot, [false]);
         Check(ReferenceEquals(rod.attachments[0], bait) && bait.Quality == 2 && bait.uses.Value == 3 && rod.UpgradeLevel == upgrade,
             "original attachment and tool properties restored");
         Check(wood.Quality == 2 && wood.modData["test/original"] == "before" && !wood.modData.ContainsKey("test/new"), "item metadata restored");

@@ -33,6 +33,7 @@ internal sealed class StoryChronicleStore
     private string Archive => Path.Combine(folder, "archive");
     private Dictionary<string, StoryDateRecord>? records;
     private bool readOnly;
+    private long retryReadAt;
 
     internal StoryChronicleStore(string root, SaveProfileKey profile, Action<string> warn)
         : this(root, profile, warn, PhysicalStorageFileSystem.Instance) { }
@@ -45,8 +46,8 @@ internal sealed class StoryChronicleStore
         this.fs = fs;
     }
 
-    internal StoryDateRecord? TryGet(string? eventId) => eventId is null ? null : Load().GetValueOrDefault(eventId.Trim());
-    internal IReadOnlyDictionary<string, StoryDateRecord> All() => new System.Collections.ObjectModel.ReadOnlyDictionary<string, StoryDateRecord>(Load());
+    internal StoryDateRecord? TryGet(string? eventId) => eventId is null ? null : Load()?.GetValueOrDefault(eventId.Trim());
+    internal IReadOnlyDictionary<string, StoryDateRecord> All() => new System.Collections.ObjectModel.ReadOnlyDictionary<string, StoryDateRecord>(Load() ?? new(StringComparer.Ordinal));
 
     internal bool RecordIfAbsent(string eventId, int year, string? season, int dayOfMonth)
         => TryRecordIfAbsent(eventId, year, season, dayOfMonth) == StoryChronicleRecordStatus.Recorded;
@@ -56,7 +57,8 @@ internal sealed class StoryChronicleStore
         string? normalized = WeddingDateRecord.NormalizeSeason(season);
         if (string.IsNullOrWhiteSpace(eventId) || normalized is null || year < 1 || dayOfMonth < 1)
             return StoryChronicleRecordStatus.InvalidInput;
-        var current = Load();
+        var current = Load(forWrite: true);
+        if (current is null) return StoryChronicleRecordStatus.Failed;
         string id = eventId.Trim();
         if (current.ContainsKey(id)) return StoryChronicleRecordStatus.AlreadyRecorded;
         if (readOnly) return StoryChronicleRecordStatus.ReadOnly;
@@ -68,7 +70,7 @@ internal sealed class StoryChronicleStore
         try
         {
             fs.CreateDirectory(folder);
-            fs.WriteNewFlushed(pending, JsonSerializer.SerializeToUtf8Bytes(new Document(1,
+            StorageDocument.WriteNew(fs, pending, JsonSerializer.SerializeToUtf8Bytes(new Document(1,
                 next.Select(p => new Entry(p.Key, p.Value)).ToList())));
             if (fs.FileExists(FilePath))
             {
@@ -80,6 +82,7 @@ internal sealed class StoryChronicleStore
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            records = null; // Retry against the current file, never a pre-failure snapshot.
             warn("Could not save chronicle: " + ex.Message);
             try { if (fs.FileExists(pending)) fs.DeleteFile(pending); }
             catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { warn(cleanup.Message); }
@@ -93,40 +96,24 @@ internal sealed class StoryChronicleStore
     private IEnumerable<string> Backups() => fs.EnumerateFiles(Archive, "chronicle-*.json")
         .OrderByDescending(fs.GetLastWriteTimeUtc).ThenByDescending(Path.GetFileName, StringComparer.Ordinal);
 
-    private Dictionary<string, StoryDateRecord> Load()
+    private Dictionary<string, StoryDateRecord>? Load(bool forWrite = false)
     {
-        if (records is not null) return records;
-        records = new(StringComparer.Ordinal);
-        try
+        if (records is not null && (!forWrite || readOnly)) return records;
+        if (!forWrite && Environment.TickCount64 < retryReadAt) return null;
+        var result = StorageDocument.Load(FilePath, Read, Backups, warn);
+        if (result.Status == StorageReadStatus.Unavailable)
         {
-            if (!fs.FileExists(FilePath)) return records;
-            try { return records = Read(FilePath); }
-            catch (Exception ex) when (ex is InvalidDataException or JsonException or IOException or UnauthorizedAccessException)
-            {
-                warn("Unreadable chronicle: " + ex.Message);
-                foreach (string backup in Backups())
-                {
-                    try { return records = Read(backup); }
-                    catch (Exception bad) when (bad is InvalidDataException or JsonException or IOException or UnauthorizedAccessException or NotSupportedException) { }
-                }
-            }
+            records = null;
+            retryReadAt = Environment.TickCount64 + 1000;
+            return null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException) { warn(ex.Message); }
-        readOnly = true;
-        warn("Chronicle is read-only.");
-        return records;
+        readOnly = result.Status == StorageReadStatus.ReadOnly;
+        return records = result.Value ?? new(StringComparer.Ordinal);
     }
 
     private Dictionary<string, StoryDateRecord> Read(string path)
     {
-        if (fs.GetFileLength(path) > 4 * 1024 * 1024) throw new InvalidDataException("Chronicle is too large.");
-        using JsonDocument json = JsonDocument.Parse(fs.ReadAllBytes(path));
-        var root = json.RootElement;
-        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("Version", out var version)
-            || version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out int number))
-            throw new InvalidDataException("Missing chronicle version.");
-        if (number != 1) throw new NotSupportedException($"Unsupported chronicle version {number}.");
-        Document doc = root.Deserialize<Document>()!;
+        Document doc = StorageDocument.ReadV1<Document>(fs, path);
         if (doc.Records is null) throw new InvalidDataException("Missing chronicle records.");
         Dictionary<string, StoryDateRecord> result = new(StringComparer.Ordinal);
         foreach (var item in doc.Records)

@@ -101,7 +101,7 @@ internal sealed class GalleryPhotoMenu : IClickableMenu
         }
         else
         {
-            string notice = i18n.Get(Selected is null ? "photo.empty" : "photo.image-unavailable");
+            string notice = i18n.Get(set.ReadOnly ? "photo.failed" : Selected is null ? "photo.empty" : "photo.image-unavailable");
             GalleryBookChrome.DrawLockedStoryEnvelope(batch, Preview, HeaderTitle(), notice);
             GalleryUiSkin.DrawPill(batch, new Point(Preview.X + 14, Preview.Y + 14), 28, notice, UiPill.Wood, maxWidth: 260);
         }

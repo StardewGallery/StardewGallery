@@ -11,7 +11,7 @@ internal static class GalleryEventNavigation
     {
         string query = text.Trim();
         return query.Length == 0 ? [] : catalog.ExcludedEvents
-            .Where(entry => entry.Kind != StoryKind.Internal && entry.EventId.Contains(query, StringComparison.OrdinalIgnoreCase))
+            .Where(entry => entry.IsStory && entry.EventId.Contains(query, StringComparison.OrdinalIgnoreCase))
             .DistinctBy(entry => entry.Resolved.Identity).ToArray();
     }
 

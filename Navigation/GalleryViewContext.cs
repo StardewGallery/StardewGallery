@@ -13,6 +13,10 @@ internal sealed record GalleryViewContext(GalleryCatalog Catalog, ITranslationHe
 {
     internal ICharacterAppearance Appearance { get; init; } = null!;
     internal EventNameStore? Names { get; init; }
+    internal DirectorScriptStore? Scripts { get; init; }
+    internal ReplayService? DirectorService { get; init; }
+    internal ReplayAccess DirectorEntry => DirectorService?.DirectorEntry
+        ?? ReplayAccessPolicy.DirectorEntry(IsUnlocked?.Invoke() == true, false);
     internal FavoriteEventStore? Favorites { get; init; }
     internal ExploredBranchStore? Branches { get; init; }
     internal StoryChronicleStore? Chronicle { get; init; }
@@ -37,6 +41,10 @@ internal sealed record GalleryViewContext(GalleryCatalog Catalog, ITranslationHe
         Game1.player?.eventsSeen.Contains(entry.EventId) == true,
         IsUnlocked(),
         IsParallelBranch(entry));
+
+    internal string DirectorTitle(DirectorNode node, string? owner) =>
+        Names?.Get(node.Identity) is not { Length: > 0 } && node.RouteTitleKey is { } key
+            ? I18n.Get(key) : CardTitle(node.Entry, owner);
 
     internal string CardTitle(GalleryEvent entry, string? preferredOwnerName = null)
         => GalleryCardTitleFormatter.FormatStoryCardTitle(

@@ -14,6 +14,8 @@ internal sealed class GalleryMenu : IClickableMenu, IGallerySearchMenu
     private const int Columns = 6;
     private const int VisibleRows = 3;
     private const int PageSize = Columns * VisibleRows;
+    private const int DirectorComponentId = 1012;
+    private static Rectangle DirectorBounds => GalleryBookChrome.ToRect(GallerySpreadLayout.HomeDirectorBounds);
     private const int SearchComponentId = 1000;
     private const int UnlockComponentId = 1001;
     private const int YesComponentId = 1002;
@@ -256,6 +258,7 @@ internal sealed class GalleryMenu : IClickableMenu, IGallerySearchMenu
             return;
         }
 
+        if (DirectorBounds.Contains(x, y)) { OpenDirector(); return; }
         if (unlockBounds.Contains(x, y))
         {
             confirming = true;
@@ -671,6 +674,9 @@ internal sealed class GalleryMenu : IClickableMenu, IGallerySearchMenu
             overlayActive ? new Point(-999, -999) : new Point(mouseX, mouseY), i18n, out string? hoverTooltip);
         GalleryBookChrome.DrawSpreadTitle(b, i18n.Get("home.title"), menuScale, drawOffsetX, drawOffsetY);
 
+        bool directorHot = !overlayActive && (DirectorBounds.Contains(mouseX, mouseY) || showFocus && focusedId == DirectorComponentId);
+        DrawButton(b, DirectorBounds, i18n.Get("director.title"), directorHot, context.DirectorEntry.Allowed);
+        if (directorHot && context.DirectorEntry.ReasonKey is { } reason) hoverTooltip = i18n.Get(reason);
         bool unlockHot = !overlayActive && (unlockBounds.Contains(mouseX, mouseY) || showFocus && focusedId == UnlockComponentId);
         DrawButton(b, unlockBounds, i18n.Get(isUnlocked() ? "menu.restore-locks" : "menu.unlock-all"), unlockHot);
 
@@ -874,6 +880,14 @@ internal sealed class GalleryMenu : IClickableMenu, IGallerySearchMenu
             snapCursorToCurrentSnappedComponent();
     }
 
+    private void OpenDirector()
+    {
+        if (!context.DirectorEntry.Allowed) { Game1.playSound("cancel"); return; }
+        SaveState(DirectorComponentId);
+        DeselectSearch();
+        context.Navigation.OpenDirector();
+    }
+
     private void ActivateFocused()
     {
         int id = currentlySnappedComponent?.myID ?? -1;
@@ -906,6 +920,7 @@ internal sealed class GalleryMenu : IClickableMenu, IGallerySearchMenu
         }
         if (id == GalleryBookChrome.PrevPageComponentId) { TurnPage(-1); return; }
         if (id == GalleryBookChrome.NextPageComponentId) { TurnPage(1); return; }
+        if (id == DirectorComponentId) { OpenDirector(); return; }
         if (id == UnlockComponentId)
         {
             confirming = true;
@@ -984,7 +999,7 @@ internal sealed class GalleryMenu : IClickableMenu, IGallerySearchMenu
             searchComponent = new ClickableComponent(ToScreen(searchBounds), "search")
             {
                 myID = SearchComponentId,
-                rightNeighborID = hasVolumeSelector ? VolumeComponentId : visible > 9 ? 9 : upperRightCloseButton?.myID ?? -1,
+                rightNeighborID = DirectorComponentId,
                 downNeighborID = visible > 0 ? 0 : GalleryBookChrome.RibbonTabBaseId,
                 fullyImmutable = true
             };
@@ -993,7 +1008,7 @@ internal sealed class GalleryMenu : IClickableMenu, IGallerySearchMenu
                 volumeComponent = new ClickableComponent(ToScreen(volumeBounds), "volume")
                 {
                     myID = VolumeComponentId,
-                    leftNeighborID = SearchComponentId,
+                    leftNeighborID = DirectorComponentId,
                     rightNeighborID = upperRightCloseButton?.myID ?? -1,
                     downNeighborID = visible > 9 ? 9 : visible > 0 ? 0 : UnlockComponentId,
                     upNeighborID = -1,
@@ -1010,6 +1025,12 @@ internal sealed class GalleryMenu : IClickableMenu, IGallerySearchMenu
                 fullyImmutable = true
             };
             allClickableComponents.Add(searchComponent);
+            allClickableComponents.Add(new ClickableComponent(ToScreen(DirectorBounds), "director")
+            {
+                myID = DirectorComponentId, leftNeighborID = SearchComponentId,
+                rightNeighborID = hasVolumeSelector ? VolumeComponentId : visible > 9 ? 9 : upperRightCloseButton?.myID ?? -1,
+                downNeighborID = visible > 2 ? 2 : visible > 0 ? 0 : GalleryBookChrome.RibbonTabBaseId, fullyImmutable = true
+            });
             if (volumeComponent is not null)
                 allClickableComponents.Add(volumeComponent);
             allClickableComponents.Add(unlockComponent);

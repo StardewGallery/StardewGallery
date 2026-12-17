@@ -1,6 +1,10 @@
 namespace StardewGallery;
 
-internal sealed record ReplaySceneEnvironment(string? Season, int? Time, string? Weather, string? Warning = null);
+internal sealed record ReplaySceneEnvironment(string? Season, int? Time, string? Weather, string? Warning = null)
+{
+    // An already matching location can have custom flags that cannot be reconstructed from its ID.
+    internal bool KeepWeather { get; init; }
+}
 
 /// <summary>
 /// Picks the season picture, time and vanilla weather a replay needs from positive requirements: the legacy
@@ -20,12 +24,15 @@ internal static class ReplaySceneEnvironmentResolver
         int currentTime,
         string currentWeather,
         string? currentSeason = null,
-        string? eventLocation = null)
+        string? eventLocation = null,
+        bool? currentIsRaining = null)
     {
         List<string[]> seasons = [];
         List<string[]> weathers = [];
+        bool currentMatchesWeather = true;
+        bool raining = currentIsRaining ?? currentWeather is "Rain" or "Storm" or "GreenRain";
         (int Min, int Max)? time = null;
-        bool seasonConflict = false, timeConflict = false, weatherConflict = false;
+        bool seasonConflict = false, timeConflict = false;
         List<string> warnings = [];
 
         void AddTime(int min, int max)
@@ -46,14 +53,22 @@ internal static class ReplaySceneEnvironmentResolver
                     AddTime(value.Min, value.Max);
                     break;
                 case WeatherCondition { Negated: false } value:
-                    string[]? allowed = LegacyWeather(value.WeatherId);
-                    if (allowed is null)
+                    switch (value.Kind)
                     {
-                        weatherConflict = true;
-                        warnings.Add($"不支持自定义天气要求：{value.WeatherId}");
+                        case WeatherKind.Sunny:
+                            currentMatchesWeather &= !raining;
+                            weathers.Add(["Sun", "Snow", "Wind"]);
+                            break;
+                        case WeatherKind.Rainy:
+                            currentMatchesWeather &= raining;
+                            weathers.Add(["Rain", "Storm", "GreenRain"]);
+                            break;
+                        default:
+                            // Legacy weather IDs other than the two predicates are case-sensitive.
+                            currentMatchesWeather &= value.WeatherId == currentWeather;
+                            weathers.Add(VanillaWeather.Where(id => id == value.WeatherId).ToArray());
+                            break;
                     }
-                    else
-                        weathers.Add(allowed);
                     break;
                 case NativeQueryCondition { Negated: false } query:
                     // A positive G requires every clause, even when another clause in the same G is random or unlisted.
@@ -82,14 +97,8 @@ internal static class ReplaySceneEnvironmentResolver
                                 AddTime(SafeGameQuery.ParseInt(a[0]), SafeGameQuery.OptionalMax(a, 1));
                                 break;
                             case "WEATHER" when AtEventLocation(a[0], eventLocation):
-                                string[] vanilla = a.Skip(1).Select(Canonical).Where(value => value is not null).Cast<string>().ToArray();
-                                if (vanilla.Length == 0)
-                                {
-                                    weatherConflict = true;
-                                    warnings.Add($"不支持自定义天气要求：{string.Join(' ', a.Skip(1))}");
-                                }
-                                else
-                                    weathers.Add(vanilla);
+                                currentMatchesWeather &= a.Skip(1).Contains(currentWeather, StringComparer.OrdinalIgnoreCase);
+                                weathers.Add(a.Skip(1).Select(Canonical).OfType<string>().ToArray());
                                 break;
                         }
                     }
@@ -100,9 +109,10 @@ internal static class ReplaySceneEnvironmentResolver
         string? season = seasonConflict ? null : Pick(seasons, currentSeason?.ToLowerInvariant());
         if (!seasonConflict && seasons.Count > 0 && season is null)
             warnings.Add("季节要求互相冲突，保持当前季节");
-        string? weather = weatherConflict ? null : Pick(weathers, Canonical(currentWeather));
-        if (!weatherConflict && weathers.Count > 0 && weather is null)
-            warnings.Add("天气要求互相冲突，保持当前天气");
+        bool keepWeather = weathers.Count > 0 && currentMatchesWeather;
+        string? weather = keepWeather ? currentWeather : Pick(weathers, null);
+        if (weathers.Count > 0 && weather is null)
+            warnings.Add("天气要求互相冲突或不支持，保持当前天气");
         int? sceneTime = null;
         if (time is { } range)
         {
@@ -112,7 +122,10 @@ internal static class ReplaySceneEnvironmentResolver
             else
                 sceneTime = currentTime >= min && currentTime <= max ? currentTime : min;
         }
-        return new ReplaySceneEnvironment(season, sceneTime, weather, warnings.Count == 0 ? null : string.Join("；", warnings));
+        return new ReplaySceneEnvironment(season, sceneTime, weather, warnings.Count == 0 ? null : string.Join("；", warnings))
+        {
+            KeepWeather = keepWeather
+        };
     }
 
     /// <summary>The current value if every requirement allows it, else the first value of the first requirement allowed by all.</summary>
@@ -133,18 +146,4 @@ internal static class ReplaySceneEnvironmentResolver
 
     private static string? Canonical(string weather)
         => VanillaWeather.FirstOrDefault(value => value.Equals(weather, StringComparison.OrdinalIgnoreCase));
-
-    /// <summary>Legacy Weather: rainy means any raining weather (Rain first), sunny means not raining (shown as Sun).</summary>
-    private static string[]? LegacyWeather(string required)
-        => required.ToLowerInvariant() switch
-        {
-            "sun" or "sunny" => ["Sun"],
-            "rain" => ["Rain"],
-            "rainy" => ["Rain", "Storm", "GreenRain"],
-            "storm" or "stormy" => ["Storm"],
-            "snow" or "snowy" => ["Snow"],
-            "greenrain" => ["GreenRain"],
-            "wind" or "windy" => ["Wind"],
-            _ => null
-        };
 }

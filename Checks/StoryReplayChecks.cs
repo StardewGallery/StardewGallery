@@ -15,6 +15,11 @@ internal static class StoryReplayChecks
             Check(!ReplayAccessPolicy.Evaluate(kind, true, true, true, active: true).Allowed, "one replay at a time");
             Check(!ReplayAccessPolicy.Evaluate(kind, false, false, true).Allowed, "unseen requires unlock");
         }
+        foreach (StoryKind kind in new[] { StoryKind.Heart, StoryKind.Ordinary })
+        {
+            ReplayAccess access = ReplayAccessPolicy.Evaluate(kind, true, true, true, inMine: true);
+            Check(!access.Allowed && access.ReasonKey == "replay.leave-mine", "unlock-all cannot bypass the mine guard");
+        }
         Check(ReplayAccessPolicy.Evaluate(StoryKind.Heart, true, false, false).Allowed, "heart replay independent of ordinary option");
         Check(!ReplayAccessPolicy.Evaluate(StoryKind.Ordinary, true, true, false).Allowed, "ordinary disabled even when unlocked");
         Check(ReplayAccessPolicy.Evaluate(StoryKind.Ordinary, true, false, true).Allowed, "seen ordinary replay");

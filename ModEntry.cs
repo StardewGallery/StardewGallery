@@ -5,12 +5,11 @@ using StardewValley;
 using StardewValley.Menus;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
-using Microsoft.Xna.Framework.Input;
 using StardewGallery.Appearance;
 
 namespace StardewGallery;
 
-internal sealed class ModEntry : Mod
+internal sealed partial class ModEntry : Mod
 {
     private readonly PerScreen<ExploredBranchStore?> branches = new(() => null);
     private PerScreen<StoryChronicleObserver> chronicles = null!;
@@ -48,7 +47,6 @@ internal sealed class ModEntry : Mod
         {
             Monitor.Log(helper.Translation.Get("log.config-invalid", new { error = error.Message }), LogLevel.Error);
         }
-        Config.PortraitCompareKeys ??= new(SButton.V);
         scenicRenderer = new ScenicBackdropRenderer(helper.ModContent, Monitor, helper.GameContent,
             Path.Combine(helper.DirectoryPath, "user-data", "custom-backdrops"), () => Config.ScenicRotationMode);
         helper.Events.Content.AssetRequested += (_, e) =>
@@ -88,7 +86,9 @@ internal sealed class ModEntry : Mod
             Monitor.Log($"Replay photos at 100% zoom are unavailable: {error}", LogLevel.Warn);
         }
         replay = new ReplayCoordinator(Monitor, helper, () => Config.AutoAdvanceDialogue, () => Config.DebugDiagnostics)
-            { ExploredBranches = () => branches.Value };
+            { UseVanillaPortraits = () => Config.ReplayPortraitMode == ReplayPortraitRules.Vanilla,
+                ExploredBranches = () => branches.Value, HasWeddingPhoto = name =>
+                photos.Value.Read(WeddingMemento.IdentityFor(name)).Photos.Count > 0 };
         try
         {
             ReplaySaveGuard.Apply(helper, Monitor, replay);
@@ -106,12 +106,13 @@ internal sealed class ModEntry : Mod
         tabIcon = helper.ModContent.Load<Texture2D>("assets/GalleryTabIcon-104x80.png");
         replayService = new ReplayService(helper, Monitor, replay, () => replayProtectionReady,
             () => Config.EnableOrdinaryEventReplay, () => unlockAll.Value, () => Config.ShowRollbackWarning,
-            entry => Game1.player is not null && (catalog.Current ?? catalog.Get()).IsParallelBranchUnlocked(entry, Game1.player.eventsSeen));
+            entry => Game1.player is not null && (catalog.Current ?? catalog.Get()).IsParallelBranchUnlocked(entry, Game1.player.eventsSeen)) { Catalog = catalog };
         appearance = new CharacterAppearance(helper.GameContent, helper.ModRegistry, Monitor, helper.ModContent.Load<Texture2D>("assets/GalleryTabIcon-640x490.png"));
         // Custom names and favorites are shared by every save and screen on this computer, so all pages use one store.
         string userDataPath = Path.Combine(helper.DirectoryPath, "user-data");
         chronicles = new(() => new StoryChronicleObserver(Path.Combine(userDataPath, "chronicles"),
             warning => Monitor.Log(warning, LogLevel.Warn), PhysicalStorageFileSystem.Instance));
+        var scripts = new DirectorScriptStore(userDataPath, warning => Monitor.Log(warning, LogLevel.Warn));
         var names = new EventNameStore(userDataPath, warning => Monitor.Log(warning, LogLevel.Warn));
         var scenicPins = new ScenicPinStore(userDataPath, warning => Monitor.Log(warning, LogLevel.Warn));
         var favorites = new FavoriteEventStore(userDataPath, warning => Monitor.Log(warning, LogLevel.Warn));
@@ -120,6 +121,7 @@ internal sealed class ModEntry : Mod
         application = new(() => new GalleryApplication(helper, Monitor, catalog, photos.Value, replayService, () => unlockAll.Value, ToggleUnlock,
             appearance, sourceDetails, names, favorites)
         {
+            Scripts = scripts,
             ShowControllerEvents = () => Config.ShowControllerEvents,
             ExploredBranches = () => branches.Value,
             ChronicleFor = () => chronicles.Value.Store,
@@ -151,6 +153,8 @@ internal sealed class ModEntry : Mod
             socialClueCache.ResetAllScreens();
             autoMemento.ResetAllScreens();
             chronicles.ResetAllScreens();
+            foreach ((_, ExploredBranchStore? store) in branches.GetActiveValues())
+                store?.RetryPending(immediately: true);
             branches.ResetAllScreens();
             appearance.Invalidate();
             scenicRenderer.Invalidate();
@@ -176,6 +180,7 @@ internal sealed class ModEntry : Mod
             // Prerequisite records come from Data/TriggerActions.
             if (e.NamesWithoutLocale.Any(name => name.IsEquivalentTo("Data/Characters") || name.IsEquivalentTo("Data/TriggerActions")
                 || name.Name.StartsWith("Data/Events/", StringComparison.OrdinalIgnoreCase)
+                || name.Name.StartsWith("Strings/Events", StringComparison.OrdinalIgnoreCase)
                 || name.Name.StartsWith("Characters/", StringComparison.OrdinalIgnoreCase)
                 || name.Name.StartsWith("Portraits/", StringComparison.OrdinalIgnoreCase)))
                 catalog.Invalidate();
@@ -205,7 +210,7 @@ internal sealed class ModEntry : Mod
         helper.Events.Display.RenderingActiveMenu += (_, _) => frames.BeginDraw();
         helper.Events.Display.RenderedActiveMenu += (_, _) => frames.EndDraw();
         helper.Events.Display.RenderedActiveMenu += OnRenderedActiveMenu;
-        helper.Events.Display.RenderedHud += OnRenderedHud;
+        helper.Events.Display.RenderedStep += OnTheaterOverlay;
         helper.Events.Display.RenderingWorld += (_, _) => photos.Value.PrepareCapture(ActiveCapturableEvent);
         helper.Events.Display.RenderedWorld += (_, e) => photos.Value.Capture(e.SpriteBatch, ActiveCapturableEvent);
         helper.Events.Display.WindowResized += (_, _) =>
@@ -229,46 +234,15 @@ internal sealed class ModEntry : Mod
         {
             jukebox.UpdateTick(!replay.IsActive && Game1.activeClickableMenu is GalleryEventDetailMenu detail ? detail.Identity : null);
             SteamTextInput.Update(buttonDown);
-            if (Context.IsWorldReady && Game1.player is { } player) chronicles.Value.Update(player, replay.IsActive);
+            if (Context.IsWorldReady && Game1.player is { } player)
+            {
+                chronicles.Value.Update(player, replay.BlocksSaving);
+                if (!replay.BlocksSaving) branches.Value?.RetryPending();
+            }
             replay.Update();
-            if (replay.IsActive && Game1.CurrentEvent is not null)
-            {
-                DialogueBox? activeDialogue = Game1.activeClickableMenu as DialogueBox;
-                replay.PortraitComparison.SyncActiveDialogue(activeDialogue);
-                if (replay.ShouldHideSceneUi)
-                {
-                    replay.PortraitComparison.CancelHold();
-                }
-                else if (replay.PortraitComparison.IsHolding)
-                {
-                    bool down = IsHardwareButtonDown(replay.PortraitComparison.PressedButton);
-                    if (down)
-                    {
-                        if (replay.PortraitComparison.UpdateHold(Environment.TickCount64))
-                        {
-                            theaterHud.Value.NotifyActivity();
-                            Game1.playSound("smallSelect");
-                        }
-                    }
-                    else
-                    {
-                        replay.PortraitComparison.EndPress(out bool changedMode);
-                        theaterHud.Value.NotifyActivity();
-                        if (changedMode)
-                            Game1.playSound("smallSelect");
-                    }
-                }
-            }
-            else if (!replay.IsActive)
-            {
-                replay.PortraitComparison.CancelHold();
-            }
             photos.Value.Update(ActiveCapturableEvent);
             autoMemento.Value.Update(photos.Value);
-            if (replay.IsActive && Game1.CurrentEvent is not null && !replay.IsScenePaused)
-                theaterHud.Value.Tick(Game1.getMouseX(true), Game1.getMouseY(true));
-            else if (!replay.IsActive)
-                theaterHud.Value.Reset();
+            UpdateTheaterHud();
             if (pendingOpen.Value is not { } restoreCollections)
                 return;
             pendingOpen.Value = null;
@@ -280,6 +254,8 @@ internal sealed class ModEntry : Mod
 
     private void OnSaveLoaded(object? sender, SaveLoadedEventArgs e)
     {
+        replay.OnSaveLoaded();
+        branches.Value?.RetryPending(immediately: true);
         branches.Value = new(Path.Combine(Helper.DirectoryPath, "user-data", "explored-branches"),
             new(Game1.uniqueIDForThisGame, Game1.player.UniqueMultiplayerID), warning => Monitor.Log(warning, LogLevel.Warn));
         chronicles.Value.OnSaveLoaded(Game1.player);
@@ -315,6 +291,7 @@ internal sealed class ModEntry : Mod
             moments.ToggleView();
             return;
         }
+        if (replay.IsDirector && !replay.ShouldHideSceneUi && HandleDirectorButton(e.Button)) return;
         if (replay.ShouldHideSceneUi)
         {
             if (replayService.ActiveIdentity is { } pausedIdentity && replay.PlayingEvent is Event pausedPlaying
@@ -341,7 +318,7 @@ internal sealed class ModEntry : Mod
             return;
         }
         bool galleryPressed = Config.GalleryKeys.JustPressed();
-        bool hudVisible = theaterHud.Value.IsVisible;
+        bool hudVisible = TheaterControlsVisible;
         if (replayService.ActiveIdentity is { } identity && replay.PlayingEvent is Event playing
             && (Config.ScreenshotKeys.JustPressed()
                 || e.Button == SButton.MouseLeft && hudVisible && GetScreenshotButton().Contains(Game1.getMouseX(true), Game1.getMouseY(true))))
@@ -377,31 +354,10 @@ internal sealed class ModEntry : Mod
             replay.CycleSpeed();
             return;
         }
-        bool compareKeyPressed = Config.PortraitCompareKeys.JustPressed();
-        bool compareHudClicked = e.Button == SButton.MouseLeft && hudVisible
-            && GetPortraitCompareButton().Contains(Game1.getMouseX(true), Game1.getMouseY(true));
-        if (replay.PlayingEvent is not null && (compareKeyPressed || compareHudClicked))
-        {
-            DialogueBox? activeDialogue = Game1.activeClickableMenu as DialogueBox;
-            if (replay.PortraitComparison.CanCompareDialogue(activeDialogue))
-            {
-                theaterHud.Value.NotifyActivity();
-                if (compareKeyPressed)
-                    Helper.Input.SuppressActiveKeybinds(Config.PortraitCompareKeys);
-                Helper.Input.Suppress(e.Button);
-                if (replay.PortraitComparison.HasVanillaPortraitForSpeaker(activeDialogue))
-                    replay.PortraitComparison.BeginPress(Environment.TickCount64, e.Button);
-                else
-                    replay.PortraitComparison.ShowNoVanillaHint();
-                return;
-            }
-            if (compareHudClicked)
-            {
-                theaterHud.Value.NotifyActivity();
-                Helper.Input.Suppress(e.Button);
-                return;
-            }
-        }
+        if (replay.IsDirector && e.Button is SButton.MouseLeft or SButton.MouseRight or SButton.ControllerA
+            or SButton.ControllerB or SButton.DPadUp or SButton.DPadDown or SButton.Up or SButton.Down
+            or SButton.Enter or SButton.Space or SButton.Escape)
+            replay.PlayerTakesOver();
         bool searchSelected = Game1.activeClickableMenu is IGallerySearchMenu { IsSearchSelected: true };
         if (GalleryUiRules.ShouldCloseFromShortcut(galleryPressed, searchSelected)
             && GalleryApplication.OwnsMenu(Game1.activeClickableMenu))
@@ -493,6 +449,7 @@ internal sealed class ModEntry : Mod
             var npc = response as NPCDialogueResponse;
             string? id = npc?.id ?? response.responseKey;
             Rectangle row = component.bounds;
+            if (!DirectorAutoResponder.IsVisibleRow(row)) continue;
             Point anchor = new(row.Right - 16, row.Center.Y - 13);
             if (!string.IsNullOrWhiteSpace(id) && id != "-1" && replay.OriginalDialogueAnswers.Contains(id))
             {
@@ -515,10 +472,13 @@ internal sealed class ModEntry : Mod
     private void OnRenderedActiveMenu(object? sender, RenderedActiveMenuEventArgs e)
     {
         if (replay.PlayingEvent is not null && !replay.ShouldHideSceneUi && !photos.Value.Pending
-            && Game1.activeClickableMenu is DialogueBox dialogue && ReplaySpeedPatches.IsChoice(dialogue)
+            && Game1.activeClickableMenu is DialogueBox { isQuestion: true } dialogue && dialogue.GetChildMenu() == null
             && !dialogue.transitioning && dialogue.safetyTimer <= 0
             && dialogue.characterIndexInDialogue >= (dialogue.getCurrentString()?.Length ?? 0) - 1)
+        {
+            replay.ObserveDirectorChoices(dialogue);
             DrawChoiceHints(e.SpriteBatch, dialogue);
+        }
         if (IsCollectionsPageOpen())
         {
             EnsureCollectionsControllerEntry();
@@ -719,74 +679,29 @@ internal sealed class ModEntry : Mod
     private bool IsPendingChordModifier(SButton button)
         => button is SButton.LeftShift or SButton.RightShift or SButton.LeftControl or SButton.RightControl or SButton.LeftAlt or SButton.RightAlt
             && (Config.ScreenshotKeys.Keybinds.Any(kb => kb.Buttons.Length > 1 && kb.Buttons.Contains(button))
-                || Config.PauseSceneKeys.Keybinds.Any(kb => kb.Buttons.Length > 1 && kb.Buttons.Contains(button))
-                || Config.PortraitCompareKeys?.Keybinds.Any(kb => kb.Buttons.Length > 1 && kb.Buttons.Contains(button)) == true);
+                || Config.PauseSceneKeys.Keybinds.Any(kb => kb.Buttons.Length > 1 && kb.Buttons.Contains(button)));
 
-    private static bool IsHardwareButtonDown(SButton button)
+    private void DrawReplayControls(SpriteBatch b, float alpha)
     {
-        if (button == SButton.None)
-            return false;
-
-        switch (button)
-        {
-            case SButton.MouseLeft:
-                return Mouse.GetState().LeftButton == ButtonState.Pressed;
-            case SButton.MouseRight:
-                return Mouse.GetState().RightButton == ButtonState.Pressed;
-            case SButton.MouseMiddle:
-                return Mouse.GetState().MiddleButton == ButtonState.Pressed;
-            case SButton.MouseX1:
-                return Mouse.GetState().XButton1 == ButtonState.Pressed;
-            case SButton.MouseX2:
-                return Mouse.GetState().XButton2 == ButtonState.Pressed;
-        }
-
-        if (button.TryGetKeyboard(out Keys key))
-            return Keyboard.GetState().IsKeyDown(key);
-
-        if (button.TryGetController(out Buttons padButton))
-        {
-            for (PlayerIndex playerIndex = PlayerIndex.One; playerIndex <= PlayerIndex.Four; playerIndex++)
-            {
-                GamePadState pad = GamePad.GetState(playerIndex);
-                if (pad.IsConnected && pad.IsButtonDown(padButton))
-                    return true;
-            }
-        }
-
-        return false;
-    }
-
-    private void OnRenderedHud(object? sender, RenderedHudEventArgs e)
-    {
-        if (!replay.IsActive || Game1.CurrentEvent is null || replay.IsScenePaused)
-            return;
-        if (!GalleryUiSkin.IsLoaded)
-            GalleryUiSkin.Load(path => Helper.ModContent.Load<Texture2D>(path), msg => Monitor.Log(msg, LogLevel.Warn));
-
         Rectangle speedButton = GetReplaySpeedButton();
-        float alpha = theaterHud.Value.Opacity;
-        if (alpha <= 0f)
-            return;
-
         int mouseX = Game1.getMouseX(true), mouseY = Game1.getMouseY(true);
         bool speedHot = speedButton.Contains(mouseX, mouseY);
-        DrawHudSpeedButton(e.SpriteBatch, speedButton, Helper.Translation.Get("replay.speed", new { speed = replay.SpeedMultiplier }), speedHot, alpha);
+        DrawHudSpeedButton(b, speedButton, Helper.Translation.Get("replay.speed", new { speed = replay.SpeedMultiplier }), speedHot, alpha);
         string? hoverText = null;
         if (replay.PlayingEvent is not null)
         {
             Rectangle pause = GetPauseSceneButton();
             bool pauseHot = pause.Contains(mouseX, mouseY);
-            GalleryUiSkin.DrawWoodButton(e.SpriteBatch, pause, "", pauseHot ? UiButtonState.Hover : UiButtonState.Normal, alpha);
+            GalleryUiSkin.DrawWoodButton(b, pause, "", pauseHot ? UiButtonState.Hover : UiButtonState.Normal, alpha);
             if (GalleryUiSkin.HasHudIcons)
             {
-                GalleryUiSkin.DrawHudIcon(e.SpriteBatch, UiHudIcon.Pause, new Rectangle(pause.Center.X - 15, pause.Center.Y - 15, 30, 30), Color.White * alpha);
+                GalleryUiSkin.DrawHudIcon(b, UiHudIcon.Pause, new Rectangle(pause.Center.X - 15, pause.Center.Y - 15, 30, 30), Color.White * alpha);
             }
             else
             {
                 Color barColor = Game1.textColor * alpha;
-                e.SpriteBatch.Draw(Game1.staminaRect, new Rectangle(pause.X + 19, pause.Y + 14, 6, 20), barColor);
-                e.SpriteBatch.Draw(Game1.staminaRect, new Rectangle(pause.X + 31, pause.Y + 14, 6, 20), barColor);
+                b.Draw(Game1.staminaRect, new Rectangle(pause.X + 19, pause.Y + 14, 6, 20), barColor);
+                b.Draw(Game1.staminaRect, new Rectangle(pause.X + 31, pause.Y + 14, 6, 20), barColor);
             }
             if (pauseHot)
                 hoverText = Helper.Translation.Get("replay.pause-scene");
@@ -796,35 +711,17 @@ internal sealed class ModEntry : Mod
                 Rectangle camera = GetScreenshotButton();
                 bool camHot = camera.Contains(mouseX, mouseY);
                 bool pending = photos.Value.Pending;
-                GalleryUiSkin.DrawWoodButton(e.SpriteBatch, camera, "",
+                GalleryUiSkin.DrawWoodButton(b, camera, "",
                     pending ? UiButtonState.Disabled : camHot ? UiButtonState.Hover : UiButtonState.Normal, alpha);
-                GalleryUiSkin.DrawHudIcon(e.SpriteBatch, UiHudIcon.Camera, new Rectangle(camera.Center.X - 15, camera.Center.Y - 15, 30, 30),
+                GalleryUiSkin.DrawHudIcon(b, UiHudIcon.Camera, new Rectangle(camera.Center.X - 15, camera.Center.Y - 15, 30, 30),
                     (pending ? Color.LightGray : Color.White) * alpha);
                 if (camHot)
                     hoverText = Helper.Translation.Get("photo.capture");
             }
-
-            Rectangle compareBtn = GetPortraitCompareButton();
-            bool compareHot = compareBtn.Contains(mouseX, mouseY);
-            bool canCompare = replay.PortraitComparison.CanCompareDialogue(Game1.activeClickableMenu as DialogueBox);
-            PortraitCompareMode compareMode = replay.PortraitComparison.CurrentMode;
-            UiButtonState compareState = !canCompare ? UiButtonState.Disabled : compareHot ? UiButtonState.Hover : UiButtonState.Normal;
-            GalleryUiSkin.DrawWoodButton(e.SpriteBatch, compareBtn, "", compareState, alpha);
-            DrawPortraitCompareGlyph(e.SpriteBatch, compareBtn, compareMode, canCompare, alpha);
-            if (compareHot)
-            {
-                string tipKey = compareMode switch
-                {
-                    PortraitCompareMode.Vanilla => "replay.portrait-vanilla",
-                    PortraitCompareMode.Split => "replay.portrait-split",
-                    _ => "replay.portrait-modded"
-                };
-                hoverText = Helper.Translation.Get(tipKey);
-            }
         }
-        DrawReplayBgmPill(e.SpriteBatch, speedButton.Right, speedButton.Bottom + 8, alpha);
+        DrawReplayBgmPill(b, speedButton.Right, speedButton.Bottom + 8, alpha);
         if (hoverText is not null && alpha > 0.5f)
-            GalleryDrawing.DrawHoverTextSafe(e.SpriteBatch, hoverText, Game1.smallFont);
+            GalleryDrawing.DrawHoverTextSafe(b, hoverText, Game1.smallFont);
     }
 
     private void DrawReplayBgmPill(SpriteBatch b, int rightX, int topY, float alpha)
@@ -876,34 +773,9 @@ internal sealed class ModEntry : Mod
             new Color(62, 32, 12) * alpha, 0f, Vector2.Zero, scale, SpriteEffects.None, 0f);
     }
 
-    private static void DrawPortraitCompareGlyph(SpriteBatch b, Rectangle bounds, PortraitCompareMode mode, bool enabled, float alpha)
-    {
-        float iconAlpha = alpha * (enabled ? 1f : 0.45f);
-        int x = bounds.Center.X - 12;
-        int y = bounds.Center.Y - 11;
-        b.Draw(Game1.staminaRect, new Rectangle(x, y, 24, 22), new Color(62, 32, 12) * iconAlpha);
-        b.Draw(Game1.staminaRect, new Rectangle(x + 1, y + 1, 10, 20), new Color(236, 212, 168) * iconAlpha);
-        b.Draw(Game1.staminaRect, new Rectangle(x + 6, y + 5, 5, 6), new Color(98, 62, 32) * iconAlpha);
-        b.Draw(Game1.staminaRect, new Rectangle(x + 4, y + 12, 7, 8), new Color(98, 62, 32) * iconAlpha);
-        b.Draw(Game1.staminaRect, new Rectangle(x + 13, y + 1, 10, 20), new Color(224, 168, 56) * iconAlpha);
-        b.Draw(Game1.staminaRect, new Rectangle(x + 13, y + 5, 5, 6), new Color(62, 32, 12) * iconAlpha);
-        b.Draw(Game1.staminaRect, new Rectangle(x + 13, y + 12, 7, 8), new Color(62, 32, 12) * iconAlpha);
-        b.Draw(Game1.staminaRect, new Rectangle(x + 11, y + 1, 2, 20), new Color(255, 215, 64) * iconAlpha);
-
-        if (enabled && mode != PortraitCompareMode.Modded)
-        {
-            Color highlight = new Color(255, 215, 64) * alpha;
-            b.Draw(Game1.staminaRect, new Rectangle(bounds.X + 4, bounds.Y + 4, bounds.Width - 8, 2), highlight);
-            b.Draw(Game1.staminaRect, new Rectangle(bounds.X + 4, bounds.Bottom - 6, bounds.Width - 8, 2), highlight);
-            b.Draw(Game1.staminaRect, new Rectangle(bounds.X + 4, bounds.Y + 4, 2, bounds.Height - 8), highlight);
-            b.Draw(Game1.staminaRect, new Rectangle(bounds.Right - 6, bounds.Y + 4, 2, bounds.Height - 8), highlight);
-        }
-    }
-
     private static Rectangle GetReplaySpeedButton() => new(Game1.uiViewport.Width - 212, 24, 172, 48);
     private static Rectangle GetPauseSceneButton() => new(Game1.uiViewport.Width - 280, 24, 56, 48);
     private static Rectangle GetScreenshotButton() => new(Game1.uiViewport.Width - 348, 24, 56, 48);
-    private static Rectangle GetPortraitCompareButton() => new(Game1.uiViewport.Width - 416, 24, 56, 48);
 
     // Split-screen players share the host's save data; the main player keeps the original key.
     private static string UnlockKey => Context.IsMainPlayer ? SaveDataKey : SaveDataKey + "-" + Game1.player.UniqueMultiplayerID;
@@ -969,8 +841,12 @@ internal sealed class ModEntry : Mod
             () => Helper.Translation.Get("config.photo-key.name"), () => Helper.Translation.Get("config.photo-key.tooltip"));
         gmcm.AddKeybindList(ModManifest, () => Config.PauseSceneKeys, value => Config.PauseSceneKeys = value,
             () => Helper.Translation.Get("config.pause-key.name"), () => Helper.Translation.Get("config.pause-key.tooltip"));
-        gmcm.AddKeybindList(ModManifest, () => Config.PortraitCompareKeys, value => Config.PortraitCompareKeys = value,
-            () => Helper.Translation.Get("config.portrait-key.name"), () => Helper.Translation.Get("config.portrait-key.tooltip"));
+        gmcm.AddTextOption(ModManifest, () => Config.ReplayPortraitMode, value => Config.ReplayPortraitMode = value,
+            () => Helper.Translation.Get("config.replay-portrait.name"), () => Helper.Translation.Get("config.replay-portrait.tooltip"),
+            [ReplayPortraitRules.Modded, ReplayPortraitRules.Vanilla],
+            value => Helper.Translation.Get(value == ReplayPortraitRules.Vanilla ? "config.replay-portrait.vanilla" : "config.replay-portrait.modded"));
+        gmcm.AddBoolOption(ModManifest, () => Config.HideReplayControlsOnStart, value => Config.HideReplayControlsOnStart = value,
+            () => Helper.Translation.Get("config.hide-replay-controls.name"), () => Helper.Translation.Get("config.hide-replay-controls.tooltip"));
         gmcm.AddBoolOption(ModManifest, () => Config.ShowChoiceFriendshipHints, value => Config.ShowChoiceFriendshipHints = value,
             () => Helper.Translation.Get("config.choice-hints.name"), () => Helper.Translation.Get("config.choice-hints.tooltip"));
         gmcm.AddBoolOption(ModManifest, () => Config.ShowRollbackWarning, value => Config.ShowRollbackWarning = value,

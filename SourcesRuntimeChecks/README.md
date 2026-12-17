@@ -2,15 +2,25 @@
 
 This optional .NET 6 executable loads a built Gallery DLL next to the installed game and SMAPI 4.5.2 assemblies and runs isolated checks against real production code. It does not launch the game, write to the game directory, read saves or install the MOD. Build outputs remain under this directory's ignored `bin/` and `obj/` folders; no game assemblies are source artifacts or release contents.
 
-Run from the repository root with .NET SDK 8 and the .NET 6 runtime. Every mode takes the SMAPI-enabled game directory, a mode and the built mod DLL; build with the same `-p:GamePath`. Available modes: `--assembly`, `--replay`, `--replay-effects`, `--replay-weather`, `--replay-speed`, `--controller-input`, `--keyboard-input`, `--gallery-drafts`, `--conditions`, `--save-data`, `--stage2`, `--stage3`, `--stage4`. `tools/Verify-Local.ps1` runs all 13 of them. Full commands are in `BUILDING.md`.
+Run from the repository root with .NET SDK 8 and the .NET 6 runtime. Every mode takes the SMAPI-enabled game directory, a mode and the built mod DLL; build with the same `-p:GamePath`. Available modes: `--assembly`, `--replay`, `--replay-effects`, `--replay-weather`, `--replay-speed`, `--controller-input`, `--keyboard-input`, `--gallery-drafts`, `--conditions`, `--save-data`, `--stage2`, `--stage3`, `--stage4`, `--director`. `tools/Verify-Local.ps1` runs all 14 of them. Full commands are in `BUILDING.md`.
 
 可选的 .NET 6 检查程序，把构建好的画廊 DLL 与本机游戏、SMAPI 4.5.2 程序集一起加载，针对真实生产代码做隔离检查；不启动游戏、不写游戏目录、不读存档、不安装 MOD。每个入口都需要游戏目录、模式和构建 DLL，完整命令见 `BUILDING.md`。2.10.0 移除了运行时修改追踪和 AI 名单，对应的来源管线、泛型补丁演示和 GMCM 名单检查已一并删除。
+
+## Director mode / 导演模式
+
+`--director` reads installed English and Simplified Chinese event dictionaries. It checks in-memory catalog JSON export with resolved branch scripts, route inference, dialogue matching, hand-offs, rewind, error recovery and the save guard with an in-memory farmer. Native dialogue clicks are intercepted to count submissions. The Stage 4 fixture verifies menu navigation and bounds. The isolated executable disables tiered JIT compilation to keep Harmony 2.2 detours stable during cleanup. This setting applies only to the test process.
+
+`--director` 从游戏内容目录只读加载英文与简体中文事件，在内存中验证含分支脚本的目录 JSON 导出，并用测试玩家检查分支、问题匹配、幕间恢复、回退、保护失败和禁存。点击以计数拦截，菜单导航及边界归在 `--stage4`。独立检查程序关闭分层编译，避免卸载 Harmony 2.2 补丁时的不稳定性。实机范围见[导演模式验收](../docs/DIRECTOR_MODE_ACCEPTANCE.md)。
 
 ## Built DLL compatibility / 构建产物加载检查
 
 On Windows, validate the built Gallery DLL through the installed SMAPI 4.5.2 assembly loader before packaging. Run in a fresh process; the loader keeps rewriting enabled and does not ignore incompatibility. It does not call Mod.Entry or launch the game. It also invokes the loaded DLL's JSON normalizer with permissive object/array fixtures.
 
 Windows 本机打包前，可用真实 SMAPI 4.5.2 加载器检查 DLL；重写开启且不忽略兼容错误，不执行模组入口或启动游戏，并验证加载后的宽松 JSON 对象/数组读取。此检查不能复现所有第三方模组先前加载的依赖组合，不代替游戏内验收。
+
+`--assembly` also writes synthetic reports to a temporary directory. It checks success logging, silent replacement, cleanup and preservation of the previous file after serialization or rename errors.
+
+`--assembly` 还会在临时目录写入模拟报告，核对成功提示、静默替换，以及序列化和重命名失败后旧报告的保留与临时文件清理。
 
 ```powershell
 dotnet run --project SourcesRuntimeChecks/StardewGallery.SourcesRuntimeChecks.csproj -c Release -p:GamePath="C:/Games/Stardew Valley" -- "C:/Games/Stardew Valley" --assembly "bin/Release/net6.0/StardewGallery.dll"

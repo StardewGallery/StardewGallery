@@ -4,7 +4,7 @@ using StardewValley;
 
 namespace StardewGallery;
 
-internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
+internal sealed partial class ReplayCoordinator(IMonitor monitor, IModHelper helper,
     Func<bool> autoAdvanceDialogue, Func<bool> debugDiagnostics)
 {
     private const int StartTimeoutTicks = 900;
@@ -12,7 +12,7 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
     private readonly ConditionParser conditionParser = new(Event.SplitPreconditions, ArgUtility.SplitBySpaceQuoteAware);
     private ReplaySnapshot? snapshot;
     private Action? reopen;
-    private string? backupPath;
+    private ReplaySaveBackup? backup;
     private string? eventId;
     private int ticks;
     private int quietTicks;
@@ -45,6 +45,7 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
     internal void ObserveSkip()
     {
         skipped = true;
+        snapshot?.RestoreDialogueState();
         CollectAnswers();
     }
 
@@ -72,7 +73,10 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
     private int lastGameTick;
 
     internal bool IsActive => snapshot is not null;
-    internal PortraitComparisonController PortraitComparison { get; } = new(monitor, helper);
+    // Normal mutation patches must be off while a fresh world is being loaded, but saving stays blocked.
+    internal bool BlocksSaving => IsActive || failSafeRunning;
+    internal Func<bool> UseVanillaPortraits { get; init; } = () => false;
+    internal ReplayPortraits Portraits { get; } = new(monitor);
     internal bool OwnsEvent(Event? value) => IsActive && value is not null && ReferenceEquals(value, activeReplayEvent);
     internal Event? PlayingEvent => IsActive && observed && !restoring && ReferenceEquals(Game1.CurrentEvent, activeReplayEvent) ? activeReplayEvent : null;
     internal ReplayForkOption? ForkOverride => forkOverride;
@@ -107,12 +111,17 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
             error = helper.Translation.Get("replay.controller-unavailable");
             return false;
         }
+        if (Game1.currentLocation is StardewValley.Locations.MineShaft)
+        {
+            error = helper.Translation.Get("replay.leave-mine");
+            return false;
+        }
         if (!ReplaySaveGuard.IsReady)
         {
             error = helper.Translation.Get("replay.protection-failed");
             return false;
         }
-        if (IsActive || Game1.eventUp || Game1.CurrentEvent is not null)
+        if (BlocksSaving || Game1.eventUp || Game1.CurrentEvent is not null)
         {
             error = helper.Translation.Get("replay.already-running");
             return false;
@@ -122,10 +131,10 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
 
         try
         {
-            PortraitComparison?.Reset();
+            Portraits?.Reset();
             Trace($"回放请求：地点={playback.LocationName}，事件={playback.EventId}。");
-            backupPath = ReplayBackup.Create();
-            Trace($"回放备份完成：{backupPath}");
+            backup = ReplayBackup.Create();
+            Trace($"回放备份完成：{backup.DirectoryPath}");
             snapshot = ReplaySnapshot.Capture(Game1.getLocationFromName(playback.LocationName));
             forkOverride = selectedFork is { Mode: not ReplayForkMode.FollowSave } ? selectedFork : null;
             scenePaused = false;
@@ -167,7 +176,15 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
             error = helper.Translation.Get("replay.failed");
         }
 
-        Restore(error);
+        if (snapshot is null)
+        {
+            // Capture failed before the replay touched the world. No recovery copy is needed.
+            if (backup is not null && !ReplayBackup.Delete(backup.DirectoryPath))
+                SafeLog($"Could not remove unused replay backup: {backup.DirectoryPath}", LogLevel.Warn);
+            backup = null;
+        }
+        else
+            Restore(error);
         return false;
     }
 
@@ -192,7 +209,8 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
                 Game1.timeOfDay,
                 location.GetWeather().Weather,
                 Game1.currentSeason,
-                location.Name);
+                location.Name,
+                location.IsRainingHere());
             if (environment.Warning is not null)
                 monitor.Log($"回放演出环境不完整；事件仍会继续播放。{environment.Warning}", LogLevel.Warn);
             environmentScope = ReplaySceneEnvironmentScope.Apply(location, environment, monitor);
@@ -272,6 +290,8 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
             return;
         }
 
+        if (director != null && UpdateDirector(activeSnapshot)) return;
+
         bool playing = Game1.CurrentEvent is not null || Game1.eventUp;
         if (scenePaused)
         {
@@ -294,7 +314,8 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
                 Trace($"阻止回放结束后自动触发的独立事件：回放={eventId}，后续={secondary.id}。");
                 secondary.markEventSeen = false;
                 secondary.exitEvent();
-                Restore(null);
+                if (director != null) EndAct(DirectorExit.Failed);
+                else Restore(null);
                 return;
             }
             if (!observed)
@@ -316,7 +337,8 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
                 replayEventLocation = activeLocation;
             CollectAnswers();
             quietTicks = 0;
-            UpdateAutoAdvance();
+            if (director?.Mode == DirectorMode.Cinema) UpdateCinema();
+            else UpdateAutoAdvance();
             if (ticks is 120 or 300 or 600)
                 LogPlaybackProgress();
             return;
@@ -328,7 +350,8 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
         {
             if (!observed)
                 monitor.Log($"回放未在超时前实际启动：地点={targetLocationName}，事件={eventId}。", LogLevel.Error);
-            Restore(observed ? null : helper.Translation.Get("replay.start-timeout").ToString());
+            if (observed && director != null) EndAct(skipped ? DirectorExit.Skip : DirectorExit.Natural);
+            else Restore(observed ? null : helper.Translation.Get("replay.start-timeout").ToString());
         }
     }
 
@@ -380,6 +403,7 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
                 Game1.activeClickableMenu = null;
             Game1.dialogueUp = false;
             Game1.dialogueTyping = false;
+            snapshot?.RestoreDialogueState();
             Game1.pauseTime = 0;
             owned.exitEvent();
         }
@@ -433,6 +457,11 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
         try
         {
             environmentScope?.Restore();
+            if (director != null)
+            {
+                snapshot!.VerifyDirectorState(position: true);
+                VerifyDirectorFiles();
+            }
         }
         catch (Exception error)
         {
@@ -440,7 +469,7 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
             return;
         }
         Trace($"回放状态恢复完成：事件={eventId}。");
-        string? completedBackup = backupPath;
+        string? completedBackup = backup?.DirectoryPath;
         if (completedBackup is not null && !ReplayBackup.Delete(completedBackup))
             monitor.Log($"回放成功后清理临时备份失败（保留为 stale）：{completedBackup}", LogLevel.Warn);
         Action? open = reopen;
@@ -454,19 +483,8 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
         if (failSafeRunning)
             return;
         failSafeRunning = true;
-        string? failedBackup = backupPath;
-        string? failedEvent = eventId;
-        SafeLog($"回放状态恢复失败，将使用回放前备份并重新载入存档：事件={failedEvent}，备份={failedBackup}。\n{error}", LogLevel.Error);
-        try
-        {
-            if (failedBackup is not null)
-                ReplayBackup.Restore(failedBackup);
-        }
-        catch (Exception backupError)
-        {
-            SafeLog($"备份覆盖失败：{backupError}", LogLevel.Error);
-        }
-        string? save = Constants.SaveFolderName;
+        ReplaySaveBackup? failedBackup = backup;
+        SafeLog($"回放状态恢复失败：事件={eventId}，备份={failedBackup?.DirectoryPath}。\n{error}", LogLevel.Error);
         try
         {
             if (Game1.activeClickableMenu is not null)
@@ -476,40 +494,36 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
         {
             SafeLog($"清理回放菜单失败：{menuError}", LogLevel.Error);
         }
+
+        // Keep the save guard armed until SMAPI reports a fresh save or the title screen.
         Clear();
         try
         {
-            if (save is not null)
-                SaveGame.Load(save);
-            else
-                Game1.exitToTitle = true;
+            string? reason = null;
+            if (failedBackup is not null && Game1.player is { } player
+                && failedBackup.TryReload(Constants.CurrentSavePath, Constants.SaveFolderName,
+                    new(Game1.uniqueIDForThisGame, player.UniqueMultiplayerID), name => SaveGame.Load(name), out reason))
+                return;
+            SafeLog($"Automatic reload cancelled. {reason}", LogLevel.Error);
         }
         catch (Exception reloadError)
         {
-            SafeLog($"重新载入存档失败，将返回标题：{reloadError}", LogLevel.Error);
-            try
-            {
-                Game1.exitToTitle = true;
-            }
-            catch (Exception titleError)
-            {
-                SafeLog($"请求返回标题失败：{titleError}", LogLevel.Error);
-            }
+            SafeLog($"Could not verify the active save: {reloadError}", LogLevel.Error);
         }
-        finally
-        {
-            Clear();
-            failSafeRunning = false;
-        }
+        Game1.exitToTitle = true;
+        string path = failedBackup?.DirectoryPath ?? "?";
+        try { SafeLog(helper.Translation.Get("replay.recovery-title", new { path }), LogLevel.Error); }
+        catch (Exception) { SafeLog($"Returning to title. Replay backup retained at {path}", LogLevel.Error); }
     }
 
     private void Clear(bool restoreScopes = true)
     {
+        ResetDirector();
         ReplaySceneEnvironmentScope? environment = environmentScope;
         environmentScope = null;
         snapshot = null;
         reopen = null;
-        backupPath = null;
+        backup = null;
         eventId = null;
         ticks = 0;
         quietTicks = 0;
@@ -533,11 +547,11 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
         scenePaused = false;
         try
         {
-            PortraitComparison?.Reset();
+            Portraits?.Reset();
         }
         catch (Exception error)
         {
-            SafeLog($"清理立绘对比资源失败：{error}", LogLevel.Warn);
+            SafeLog($"清理回放立绘资源失败：{error}", LogLevel.Warn);
         }
         try
         {
@@ -549,6 +563,8 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
             SafeLog($"清理回放演出环境失败：{error}", LogLevel.Warn);
         }
     }
+
+    internal void OnSaveLoaded() => failSafeRunning = false;
 
     internal void OnReturnedToTitle()
     {
@@ -566,6 +582,7 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
     {
         if (!IsActive || restoring)
             return;
+        cinema?.Reset();
         speedMultiplier = ReplayLifecycleRules.NextSpeed(speedMultiplier);
         dialogueAutoTicks = 0;
         Game1.playSound("smallSelect");
@@ -593,6 +610,7 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
             return false;
 
         scenePaused = true;
+        cinema?.Reset();
         dialogueAutoTicks = 0;
         Game1.playSound("smallSelect");
         Trace($"进入定格观景模式：事件={eventId}。");
@@ -604,7 +622,7 @@ internal sealed class ReplayCoordinator(IMonitor monitor, IModHelper helper,
         if (Game1.player?.dialogueQuestionsAnswered is not { } liveAnswers)
             return;
         activeIdentity = resolved.Identity;
-        originalDialogueAnswers = liveAnswers.ToHashSet(StringComparer.Ordinal);
+        originalDialogueAnswers = (director?.Original.Answers ?? liveAnswers.AsEnumerable()).ToHashSet(StringComparer.Ordinal);
         choices = new(resolved, raw => Event.ParseCommands(raw), cmd => ArgUtility.SplitBySpaceQuoteAware(cmd),
             key => SafeTranslationLoader.TryLoad(Game1.content, key));
         HashSet<string> inlineIds = ReplayBranchControl.CollectInlineQuestionIds(
@@ -696,22 +714,24 @@ internal static class ReplayBackup
     internal static string ArchiveRootFor(string save)
         => Path.Combine(DataRoot(), ArchiveRootName, save);
 
-    internal static string Create()
+    internal static ReplaySaveBackup Create()
     {
         string source = Constants.CurrentSavePath ?? throw new InvalidOperationException("当前存档目录不存在。");
         string save = Constants.SaveFolderName ?? throw new InvalidOperationException("当前存档名称不存在。");
         string root = RootFor(save);
         Directory.CreateDirectory(root);
         Prune(save);
-        string destination = Path.Combine(root, DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));
-        Copy(source, destination, overwrite: false);
-        return destination;
-    }
-
-    internal static void Restore(string backup)
-    {
-        string destination = Constants.CurrentSavePath ?? throw new InvalidOperationException("当前存档目录不存在。");
-        Copy(backup, destination, overwrite: true);
+        string destination = Path.Combine(root, $"{DateTime.Now:yyyyMMdd-HHmmss-fff}-{Guid.NewGuid():N}");
+        try
+        {
+            return ReplaySaveBackup.Create(source, destination, save,
+                new(Game1.uniqueIDForThisGame, Game1.player.UniqueMultiplayerID));
+        }
+        catch
+        {
+            Delete(destination);
+            throw;
+        }
     }
 
     internal static bool Delete(string backupPath)
@@ -779,12 +799,4 @@ internal static class ReplayBackup
         return full.StartsWith(root, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static void Copy(string source, string destination, bool overwrite)
-    {
-        Directory.CreateDirectory(destination);
-        foreach (string directory in Directory.EnumerateDirectories(source, "*", SearchOption.AllDirectories))
-            Directory.CreateDirectory(Path.Combine(destination, Path.GetRelativePath(source, directory)));
-        foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
-            File.Copy(file, Path.Combine(destination, Path.GetRelativePath(source, file)), overwrite);
-    }
 }

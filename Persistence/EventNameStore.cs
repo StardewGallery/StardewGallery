@@ -26,7 +26,7 @@ internal sealed class EventNameStore(string directory, Action<string> warn, ISto
     }
     internal bool Set(EventIdentity identity, string text)
     {
-        Load();
+        Load(forWrite: true);
         if (readOnly) return false;
         var next = new Dictionary<string, string>(names!, StringComparer.Ordinal);
         text = Clean(text);
@@ -36,7 +36,8 @@ internal sealed class EventNameStore(string directory, Action<string> warn, ISto
     /// <summary>Move a retired entry's name to its current identity, unless the current identity already has one.</summary>
     internal bool Adopt(EventIdentity current, EventIdentity former)
     {
-        Load();
+        if (names is not null && !names.ContainsKey(Key(former))) return false;
+        Load(forWrite: true);
         if (readOnly || names!.ContainsKey(Key(current)) || !names.TryGetValue(Key(former), out string? name)) return false;
         var next = new Dictionary<string, string>(names, StringComparer.Ordinal) { [Key(current)] = name };
         next.Remove(Key(former));
@@ -49,7 +50,7 @@ internal sealed class EventNameStore(string directory, Action<string> warn, ISto
         {
             fileSystem.CreateDirectory(directory);
             // Flush to disk before the replace, so a crash can't leave an empty file in place of the names.
-            fileSystem.WriteNewFlushed(pending, JsonSerializer.SerializeToUtf8Bytes(new Document(1, next)));
+            StorageDocument.WriteNew(fileSystem, pending, JsonSerializer.SerializeToUtf8Bytes(new Document(1, next)));
             if (fileSystem.FileExists(FilePath))
             {
                 fileSystem.CreateDirectory(ArchivePath);
@@ -77,45 +78,16 @@ internal sealed class EventNameStore(string directory, Action<string> warn, ISto
     private string[] Backups() => fileSystem.EnumerateFiles(ArchivePath, "event-names-*.json")
         .OrderByDescending(fileSystem.GetLastWriteTimeUtc)
         .ThenByDescending(Path.GetFileName, StringComparer.Ordinal).ToArray();
-    private void Load()
+    private void Load(bool forWrite = false)
     {
-        if (names is not null) return;
-        names = new(StringComparer.Ordinal);
-        if (!fileSystem.FileExists(FilePath)) return;
-        try { names = Read(FilePath); }
-        catch (NotSupportedException error) { readOnly = true; warn("Event names are read-only: " + error.Message); }
-        catch (Exception error) when (error is JsonException or InvalidDataException)
-        {
-            // Restore the newest readable backup; the damaged file is archived by the next save, never overwritten unseen.
-            string[] backups;
-            try { backups = Backups(); }
-            catch (Exception enumeration) when (enumeration is IOException or UnauthorizedAccessException)
-            {
-                readOnly = true;
-                warn("Event name backups could not be read: " + enumeration.Message);
-                return;
-            }
-            foreach (string backup in backups)
-            {
-                try
-                {
-                    names = Read(backup);
-                    warn($"Event names file was damaged ({error.Message}); restored the backup {Path.GetFileName(backup)}.");
-                    return;
-                }
-                catch (Exception backupError) when (backupError is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or NotSupportedException) { }
-            }
-            readOnly = true; warn("Event names are read-only: " + error.Message);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        { readOnly = true; warn("Event names are read-only: " + error.Message); }
+        if (names is not null && (!forWrite || readOnly)) return;
+        var result = StorageDocument.Load(FilePath, Read, Backups, warn);
+        readOnly = result.Status != StorageReadStatus.Writable;
+        names = result.Value ?? new(StringComparer.Ordinal);
     }
     private Dictionary<string, string> Read(string path)
     {
-        if (fileSystem.GetFileLength(path) > 4 * 1024 * 1024)
-            throw new InvalidDataException("Event names document is too large.");
-        Document doc = JsonSerializer.Deserialize<Document>(fileSystem.ReadAllText(path)) ?? throw new InvalidDataException("Empty names document.");
-        if (doc.Version != 1) throw new NotSupportedException($"Unsupported names document version {doc.Version}; left untouched.");
+        Document doc = StorageDocument.ReadV1<Document>(fileSystem, path);
         if (doc.Names is null || doc.Names.Any(pair => pair.Key is null || pair.Value is null)) throw new InvalidDataException("Names document has no valid entries.");
         return new(doc.Names, StringComparer.Ordinal);
     }

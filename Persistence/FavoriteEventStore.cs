@@ -51,20 +51,19 @@ internal sealed class FavoriteEventStore
             .ToArray();
     }
 
-    internal bool Toggle(EventIdentity identity)
-    {
-        Load();
-        return Set(identity, !favorites!.ContainsKey(Canonical(identity)));
-    }
+    internal bool Toggle(EventIdentity identity) => Update(identity, null);
 
-    internal bool Set(EventIdentity identity, bool favorite)
+    internal bool Set(EventIdentity identity, bool favorite) => Update(identity, favorite);
+
+    private bool Update(EventIdentity identity, bool? requested)
     {
-        Load();
+        Load(forWrite: true);
         if (readOnly || WeddingMemento.IsWeddingIdentity(identity) || string.IsNullOrWhiteSpace(identity.AssetName) || identity.StorageEventId.Length == 0)
             return false;
 
         EventIdentity normalized = Canonical(identity);
         bool currentlySet = favorites!.ContainsKey(normalized);
+        bool favorite = requested ?? !currentlySet;
         if (currentlySet == favorite)
             return true;
 
@@ -79,9 +78,10 @@ internal sealed class FavoriteEventStore
     /// <summary>Carry a retired identity's favorite mark onto its current merged identity.</summary>
     internal bool Adopt(EventIdentity current, EventIdentity former)
     {
-        Load();
         EventIdentity normCurrent = Canonical(current);
         EventIdentity normFormer = Canonical(former);
+        if (favorites is not null && !favorites.ContainsKey(normFormer)) return false;
+        Load(forWrite: true);
         if (readOnly || normCurrent == normFormer || !favorites!.ContainsKey(normFormer))
             return false;
 
@@ -106,7 +106,7 @@ internal sealed class FavoriteEventStore
                 .Select(item => new FavoriteRecord(item.AssetName, item.StorageEventId))
                 .ToArray();
             byte[] payload = JsonSerializer.SerializeToUtf8Bytes(new Document(1, records.ToList()));
-            fs.WriteNewFlushed(pending, payload);
+            StorageDocument.WriteNew(fs, pending, payload);
 
             if (fs.FileExists(FilePath))
             {
@@ -151,52 +151,17 @@ internal sealed class FavoriteEventStore
             .OrderByDescending(path => fs.GetLastWriteTimeUtc(path))
             .ThenByDescending(Path.GetFileName, StringComparer.Ordinal);
 
-    private void Load()
+    private void Load(bool forWrite = false)
     {
-        if (favorites is not null)
-            return;
-        favorites = [];
-        if (!fs.FileExists(FilePath))
-            return;
-        try
-        {
-            favorites = Read(FilePath);
-        }
-        catch (NotSupportedException error)
-        {
-            readOnly = true;
-            warn("Favorite events are read-only: " + error.Message);
-        }
-        catch (Exception error) when (error is JsonException or InvalidDataException)
-        {
-            foreach (string backup in Backups())
-            {
-                try
-                {
-                    favorites = Read(backup);
-                    warn($"Favorite events file was damaged ({error.Message}); restored the backup {Path.GetFileName(backup)}.");
-                    return;
-                }
-                catch (Exception backupError) when (backupError is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or NotSupportedException) { }
-            }
-            readOnly = true;
-            warn("Favorite events are read-only: " + error.Message);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            readOnly = true;
-            warn("Favorite events are read-only: " + error.Message);
-        }
+        if (favorites is not null && (!forWrite || readOnly)) return;
+        var result = StorageDocument.Load(FilePath, Read, Backups, warn);
+        readOnly = result.Status != StorageReadStatus.Writable;
+        favorites = result.Value ?? [];
     }
 
     private Dictionary<EventIdentity, EventIdentity> Read(string path)
     {
-        if (fs.GetFileLength(path) > 4 * 1024 * 1024)
-            throw new InvalidDataException("Favorite events document is too large.");
-        Document doc = JsonSerializer.Deserialize<Document>(fs.ReadAllText(path))
-            ?? throw new InvalidDataException("Empty favorite events document.");
-        if (doc.Version != 1)
-            throw new NotSupportedException($"Unsupported favorite events document version {doc.Version}; left untouched.");
+        Document doc = StorageDocument.ReadV1<Document>(fs, path);
         if (doc.Favorites is null)
             throw new InvalidDataException("Favorite events document has no Favorites list.");
 

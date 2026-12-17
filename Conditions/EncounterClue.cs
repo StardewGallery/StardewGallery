@@ -14,15 +14,46 @@ internal enum EncounterClue
 /// </summary>
 internal static class EncounterClueClassifier
 {
-    private const int DayStartTime = 600;
-    private const int DayEndTime = 2600;
-
-    private enum GateKind
+    // Each bit represents one reachable game clock value from 06:00 through 26:00 inclusive.
+    // Build ranges from the two endpoints so no game facts get re-evaluated for each tick.
+    private readonly record struct Times(ulong Early, ulong Late)
     {
-        Unknown,
-        LongTerm,
-        DailyTiming,
-        TransientOnSite
+        private static readonly int[] Clock = Enumerable.Range(0, 121)
+            .Select(i => (6 + i / 6) * 100 + i % 6 * 10).ToArray();
+        internal static readonly Times All = First(Clock.Length);
+        internal bool Empty => (Early | Late) == 0;
+
+        public static Times operator &(Times a, Times b) => new(a.Early & b.Early, a.Late & b.Late);
+        public static Times operator |(Times a, Times b) => new(a.Early | b.Early, a.Late | b.Late);
+        public static Times operator ~(Times a) => new Times(~a.Early, ~a.Late) & All;
+
+        internal static Times Range(int min, int max) => Through(max, inclusive: true) & ~Through(min, inclusive: false);
+
+        private static Times Through(int time, bool inclusive)
+        {
+            int index = Array.BinarySearch(Clock, time);
+            return First(index < 0 ? ~index : inclusive ? index + 1 : index);
+        }
+
+        private static Times First(int count) => count < 64
+            ? new((1UL << count) - 1, 0)
+            : new(ulong.MaxValue, (1UL << (count - 64)) - 1);
+    }
+
+    // Possible ignores daily gates but keeps time and progression requirements in the same branch.
+    private readonly record struct Windows(Times Today, Times Possible)
+    {
+        internal static readonly Windows All = new(Times.All, Times.All);
+        internal static readonly Windows OtherDay = new(default, Times.All);
+        public static Windows operator &(Windows a, Windows b) => new(a.Today & b.Today, a.Possible & b.Possible);
+        public static Windows operator |(Windows a, Windows b) => new(a.Today | b.Today, a.Possible | b.Possible);
+
+        internal static Windows Time(int min, int max, bool negated)
+        {
+            Times range = Times.Range(min, max);
+            if (negated) range = ~range;
+            return new(range, range);
+        }
     }
 
     internal static EncounterClue Classify(
@@ -41,200 +72,80 @@ internal static class EncounterClueClassifier
             return EncounterClue.None;
 
         ConditionEvaluationContext context = state.ToConditionContext();
-        bool hasUnmetDailyTiming = false;
-
+        Windows windows = Windows.All;
         foreach (ConditionExpression expression in conditions.Conditions)
         {
             if (expression is NativeQueryCondition query)
             {
-                EncounterClue queryOutcome = ClassifyQuery(query, context);
-                if (queryOutcome == EncounterClue.None)
+                if (context.Details?.Errors?.Contains(query.RawSegment) == true
+                    || !SafeGameQuery.TryParse(query.Query, out IReadOnlyList<SafeQueryClause> clauses))
                     return EncounterClue.None;
-                if (queryOutcome == EncounterClue.ReadyForTiming)
-                    hasUnmetDailyTiming = true;
-                continue;
+                windows &= Conjunction(clauses, query.Negated, context);
             }
-
-            ConditionEvaluation evaluation = evaluator.Evaluate(expression, context);
-
-            // Tile preconditions report MissingData whenever the player is currently outside the event location;
-            // going to that location's entry tile is an on-site transient step, not an unknown condition.
-            if (expression is TileCondition
-                && evaluation.Knowledge is ConditionKnowledge.Known or ConditionKnowledge.MissingData)
-                continue;
-
-            if (evaluation.Knowledge != ConditionKnowledge.Known || evaluation.Truth == ConditionTruth.Unknown)
-                return EncounterClue.None;
-
-            if (evaluation.Truth == ConditionTruth.True)
-                continue;
-
-            switch (ClassifyExpressionKind(expression, context))
+            else
             {
-                case GateKind.TransientOnSite:
-                    break;
-                case GateKind.DailyTiming:
-                    hasUnmetDailyTiming = true;
-                    break;
-                default:
-                    return EncounterClue.None;
-            }
-        }
-
-        return hasUnmetDailyTiming ? EncounterClue.ReadyForTiming : EncounterClue.AvailableToday;
-    }
-
-    private static EncounterClue ClassifyQuery(NativeQueryCondition query, ConditionEvaluationContext context)
-    {
-        if (context.Details?.Errors?.Contains(query.RawSegment) == true
-            || !SafeGameQuery.TryParse(query.Query, out IReadOnlyList<SafeQueryClause> clauses))
-            return EncounterClue.None;
-
-        return ClassifyConjunction(clauses, query.Negated, context);
-    }
-
-    private static EncounterClue ClassifyConjunction(IReadOnlyList<SafeQueryClause> clauses, bool outerNegated, ConditionEvaluationContext context)
-    {
-        if (!outerNegated)
-        {
-            bool hasUnmetDaily = false;
-            foreach (SafeQueryClause clause in clauses)
-            {
-                bool? raw = SafeGameQuery.EvaluateClause(clause, context);
-                if (raw is null)
-                    return EncounterClue.None;
-                bool matched = clause.Negated ? !raw.Value : raw.Value;
-                if (matched)
+                ConditionEvaluation evaluation = evaluator.Evaluate(expression, context);
+                // Entry tiles are only known on site. Missing data elsewhere is expected.
+                if (expression is TileCondition
+                    && evaluation.Knowledge is ConditionKnowledge.Known or ConditionKnowledge.MissingData)
                     continue;
-                switch (ClassifyClauseKind(clause, clause.Negated, context))
+                if (evaluation.Knowledge != ConditionKnowledge.Known || evaluation.Truth == ConditionTruth.Unknown)
+                    return EncounterClue.None;
+
+                if (expression is TimeCondition time)
+                    windows &= Windows.Time(time.Min, time.Max, time.Negated);
+                else if (evaluation.Truth == ConditionTruth.False)
                 {
-                    case GateKind.TransientOnSite:
-                        break;
-                    case GateKind.DailyTiming:
-                        hasUnmetDaily = true;
-                        break;
-                    default:
+                    if (expression is NpcVisibleCondition { CurrentLocationOnly: true })
+                        continue;
+                    if (expression is SeasonCondition or DayOfMonthCondition or DayOfWeekCondition or WeatherCondition
+                        or FestivalDayCondition or UpcomingFestivalCondition)
+                        windows &= Windows.OtherDay;
+                    else
                         return EncounterClue.None;
                 }
             }
-            return hasUnmetDaily ? EncounterClue.ReadyForTiming : EncounterClue.AvailableToday;
-        }
-
-        // Outer negation on a single clause is identical to negating that clause.
-        if (clauses.Count == 1)
-        {
-            SafeQueryClause single = clauses[0];
-            bool? raw = SafeGameQuery.EvaluateClause(single, context);
-            if (raw is null)
+            if (windows.Possible.Empty)
                 return EncounterClue.None;
-            bool negated = !single.Negated;
-            bool matched = negated ? !raw.Value : raw.Value;
-            if (matched)
-                return EncounterClue.AvailableToday;
-            return ClassifyClauseKind(single, negated, context) switch
-            {
-                GateKind.TransientOnSite => EncounterClue.AvailableToday,
-                GateKind.DailyTiming => EncounterClue.ReadyForTiming,
-                _ => EncounterClue.None
-            };
         }
 
-        // Outer negation on multiple clauses: !(c1 && c2 && ...).
-        bool? conjunct = SafeGameQuery.Evaluate(clauses, context);
-        if (conjunct is null)
-            return EncounterClue.None;
-        if (!conjunct.Value)
-            return EncounterClue.AvailableToday;
-
-        // Every clause in the conjunction is currently true, making the negated query false.
-        // Satisfying !(c1 && c2 && ...) requires flipping at least one clause to false.
-        GateKind[] kinds = clauses.Select(clause => ClassifyClauseKind(clause, !clause.Negated, context)).ToArray();
-        if (kinds.Contains(GateKind.TransientOnSite))
-            return EncounterClue.AvailableToday;
-        if (kinds.Contains(GateKind.DailyTiming))
-            return EncounterClue.ReadyForTiming;
-        return EncounterClue.None;
+        Times remaining = context.Time is int now ? Times.Range(now, 2600) : Times.All;
+        return (windows.Today & remaining).Empty ? EncounterClue.ReadyForTiming : EncounterClue.AvailableToday;
     }
 
-    private static GateKind ClassifyExpressionKind(ConditionExpression expression, ConditionEvaluationContext context) => expression switch
+    private static Windows Conjunction(IReadOnlyList<SafeQueryClause> clauses, bool negated, ConditionEvaluationContext context)
     {
-        TimeCondition time => ClassifyUnmetTimeWindow(time.Min, time.Max, time.Negated, context.Time),
-        NpcVisibleCondition { CurrentLocationOnly: true } or TileCondition => GateKind.TransientOnSite,
-        // 'v <Npc>' checks world-wide existence & !IsInvisible (e.g. Kent in Year 1); cannot be satisfied merely by walking to a map today.
-        NpcVisibleCondition { CurrentLocationOnly: false } => GateKind.LongTerm,
-        SeasonCondition or DayOfMonthCondition or DayOfWeekCondition or WeatherCondition
-            or FestivalDayCondition or UpcomingFestivalCondition => GateKind.DailyTiming,
-        OpaqueCondition or RandomCondition or LegacySendMailCondition or ConditionSet => GateKind.Unknown,
-        _ => GateKind.LongTerm
-    };
-
-    private static GateKind ClassifyClauseKind(SafeQueryClause clause, bool negated, ConditionEvaluationContext context) => clause.Name switch
-    {
-        "ANY" when clause.SubQueries is { } subQueries => ClassifyAnyKind(subQueries, negated, context),
-        "TRUE" => negated ? GateKind.LongTerm : GateKind.TransientOnSite,
-        "FALSE" => negated ? GateKind.TransientOnSite : GateKind.LongTerm,
-        "TIME" => ClassifyUnmetTimeWindow(
-            SafeGameQuery.ParseInt(clause.Arguments[0]),
-            SafeGameQuery.OptionalMax(clause.Arguments, 1),
-            negated,
-            context.Time),
-        "SEASON" or "LOCATION_SEASON" or "SEASON_DAY" or "DAY_OF_MONTH" or "DAY_OF_WEEK"
-            or "WEATHER" or "IS_GREEN_RAIN_DAY" or "IS_FESTIVAL_DAY" or "IS_PASSIVE_FESTIVAL_TODAY"
-            or "IS_VISITING_ISLAND" => GateKind.DailyTiming,
-        _ => GateKind.LongTerm
-    };
-
-    private static GateKind ClassifyAnyKind(IReadOnlyList<SafeQueryClause>[] subQueries, bool negated, ConditionEvaluationContext context)
-    {
-        if (!negated)
+        // Push negation to the leaves. !(A && B) is !A || !B and !ANY(A, B) is !A && !B.
+        Windows result = negated ? default : Windows.All;
+        foreach (SafeQueryClause clause in clauses)
         {
-            bool anyDaily = false;
-            foreach (IReadOnlyList<SafeQueryClause> sub in subQueries)
+            Windows part = Clause(clause, negated ^ clause.Negated, context);
+            result = negated ? result | part : result & part;
+        }
+        return result;
+    }
+
+    private static Windows Clause(SafeQueryClause clause, bool negated, ConditionEvaluationContext context)
+    {
+        if (clause.SubQueries is { } branches)
+        {
+            Windows result = negated ? Windows.All : default;
+            foreach (IReadOnlyList<SafeQueryClause> branch in branches)
             {
-                EncounterClue subClue = ClassifyConjunction(sub, outerNegated: false, context);
-                if (subClue == EncounterClue.AvailableToday)
-                    return GateKind.TransientOnSite;
-                if (subClue == EncounterClue.ReadyForTiming)
-                    anyDaily = true;
+                Windows part = Conjunction(branch, negated, context);
+                result = negated ? result & part : result | part;
             }
-            return anyDaily ? GateKind.DailyTiming : GateKind.LongTerm;
+            return result;
         }
+        if (clause.Name == "TIME")
+            return context.Time is null ? default : Windows.Time(SafeGameQuery.ParseInt(clause.Arguments[0]),
+                SafeGameQuery.OptionalMax(clause.Arguments, 1), negated);
 
-        // !ANY is unmet -> at least one branch is currently true, and ALL currently-true branches must flip to false.
-        bool needsDaily = false;
-        foreach (IReadOnlyList<SafeQueryClause> sub in subQueries)
-        {
-            bool? subValue = SafeGameQuery.Evaluate(sub, context);
-            if (subValue is null)
-                return GateKind.Unknown;
-            if (subValue == false)
-                continue;
-            EncounterClue flipClue = ClassifyConjunction(sub, outerNegated: true, context);
-            if (flipClue == EncounterClue.None)
-                return GateKind.LongTerm;
-            if (flipClue == EncounterClue.ReadyForTiming)
-                needsDaily = true;
-        }
-        return needsDaily ? GateKind.DailyTiming : GateKind.TransientOnSite;
-    }
-
-    private static GateKind ClassifyUnmetTimeWindow(int min, int max, bool negated, int? currentTime)
-    {
-        if (currentTime is not int now)
-            return GateKind.Unknown;
-
-        if (!negated)
-        {
-            if (min > max || max < DayStartTime || min > DayEndTime)
-                return GateKind.LongTerm;
-            // Time advances monotonically 600..2600 within a day: if now > max, today's window has already passed.
-            return now < min ? GateKind.TransientOnSite : GateKind.DailyTiming;
-        }
-
-        if (min <= DayStartTime && max >= DayEndTime)
-            return GateKind.LongTerm;
-
-        // Currently min <= now <= max; if max < 2600, waiting past max satisfies !(min..max) today, else must wait for another day.
-        return max < DayEndTime ? GateKind.TransientOnSite : GateKind.DailyTiming;
+        bool? raw = SafeGameQuery.EvaluateClause(clause, context);
+        if (raw is null) return default;
+        if (raw.Value != negated) return Windows.All;
+        return clause.Name is "SEASON" or "LOCATION_SEASON" or "SEASON_DAY" or "DAY_OF_MONTH" or "DAY_OF_WEEK"
+            or "WEATHER" or "IS_GREEN_RAIN_DAY" or "IS_FESTIVAL_DAY" or "IS_PASSIVE_FESTIVAL_TODAY" or "IS_VISITING_ISLAND"
+            ? Windows.OtherDay : default;
     }
 }

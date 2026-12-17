@@ -9,6 +9,8 @@ using StardewModdingAPI;
 using StardewValley;
 using StardewValley.BellsAndWhistles;
 using StardewValley.Menus;
+using StardewValley.Locations;
+using StardewValley.Network;
 
 /// <summary>
 /// Non-destructive Stage 4 runtime checks against 1.6.15 <c>Stardew Valley.dll</c> and built <c>StardewGallery.dll</c>:
@@ -111,7 +113,15 @@ internal static class Stage4RuntimeChecks
             {
                 Game1.options.snappyMenus = snappy;
                 VerifyBookSpreadsPaginationAndMoments(snappy);
+                VerifyControllerStoryIsReadOnly(snappy);
+                VerifyDirectorNotebook(snappy);
             }
+            VerifyMineAndRecoveryGuards(harmony);
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(error);
+            throw;
         }
         finally
         {
@@ -168,7 +178,22 @@ internal static class Stage4RuntimeChecks
         Check(retried is not null && Equals(Get(retried, "Year"), 2) && Equals(Get(retried, "DayOfMonth"), 12),
             "retry after transient IO error and replay preserves original first-seen date");
 
-        foreach (string id in new[] { "chronicle-natural", "chronicle-replay", "chronicle-restore", "chronicle-transient" }) player.eventsSeen.Remove(id);
+        player.eventsSeen.Add("chronicle-latest");
+        Call(retryObserver, "Update", player, false);
+        Call(retryObserver, "OnSaveLoaded", player);
+        retryStore = Get(retryObserver, "Store")!;
+        flakyProbe.FailNextReads = 1;
+        Game1.dayOfMonth = 16;
+        player.eventsSeen.Add("chronicle-locked");
+        Call(retryObserver, "Update", player, false);
+        Game1.dayOfMonth = 18;
+        Call(retryObserver, "Update", player, false);
+        Check(Call(retryStore, "TryGet", "chronicle-latest") is not null
+            && Equals(Get(Call(retryStore, "TryGet", "chronicle-locked")!, "DayOfMonth"), 16),
+            "A first-read sharing violation preserves the newest entry and first observation date across a day change");
+
+        foreach (string id in new[] { "chronicle-natural", "chronicle-replay", "chronicle-restore", "chronicle-transient",
+            "chronicle-latest", "chronicle-locked" }) player.eventsSeen.Remove(id);
     }
 
     private static void VerifyJukeboxAudio(Farmer player)
@@ -542,6 +567,135 @@ internal static class Stage4RuntimeChecks
         Check(ReferenceEquals(activeMenuField, gameMenu), "Back from fallback Home also restores SocialPage");
     }
 
+    private static void VerifyMineAndRecoveryGuards(Harmony harmony)
+    {
+        IMonitor monitor = DispatchProxy.Create<IMonitor, FakeProxy>();
+        IModHelper helper = DispatchProxy.Create<IModHelper, FakeProxy>();
+        ((FakeProxy)(object)helper).Values["get_Translation"] = DispatchProxy.Create<ITranslationHelper, DraftTranslation>();
+        Func<bool> off = () => false;
+        object coordinator = New("ReplayCoordinator", monitor, helper, off, off);
+        object service = New("ReplayService", helper, monitor, coordinator,
+            (Func<bool>)(() => true), off, (Func<bool>)(() => true), off, null);
+        object story = MakeGalleryEvent("test-mine", "Town", "test-mine/f Abigail 500", "Abigail", 500);
+        GameLocation? original = Game1.currentLocation;
+        bool exiting = Game1.exitToTitle;
+        Type guard = Type("ReplaySaveGuard");
+        object? previous = Get(guard, "replay");
+        // This isolated process has no map or graphics device. Seed the real run counters and skip the statue's UI effects.
+        harmony.Patch(AccessTools.Method(typeof(FarmerTeam), "OnCalicoStatueEffectAdded"),
+            prefix: new HarmonyMethod(typeof(Stage4RuntimeChecks), nameof(SkipVoid)));
+        Game1.netWorldState = new(new NetWorldState());
+        Game1.otherFarmers = new();
+        AccessTools.Field(typeof(Game1), "xTileContent").SetValue(Game1.game1, Game1.content);
+        var mine = new MineShaft(133);
+        var floors = (List<MineShaft>)Get(typeof(MineShaft), "activeMines")!;
+        FieldInfo depth = AccessTools.Field(typeof(MineShaft), "deepestLevelOnCurrentDesertFestivalRun");
+        Farmer player = Game1.player;
+        try
+        {
+            floors.Add(mine);
+            player.currentLocation = Game1.currentLocation = mine;
+            player.team.calicoEggSkullCavernRating.Value = 13;
+            player.team.calicoStatueEffects[1] = 2;
+            depth.SetValue(null, 133);
+            Check(Equals(Get(Call(service, "Access", story)!, "ReasonKey"), "replay.leave-mine"),
+                "Unlock-all cannot bypass MineShaft access protection");
+            object?[] args = [story, (Action)(() => { }), null, null];
+            Check(Equals(Call(coordinator, "TryStart", args), false) && Equals(args[2], "replay.leave-mine")
+                && Get(coordinator, "backup") is null && Get(coordinator, "snapshot") is null
+                && ReferenceEquals(Game1.currentLocation, mine), "Direct launch stops before backup, capture or mine exit");
+            Check(floors.Count == 1 && ReferenceEquals(floors[0], mine) && ReferenceEquals(player.currentLocation, mine)
+                && player.team.calicoEggSkullCavernRating.Value == 13 && player.team.calicoStatueEffects.Count() == 1
+                && player.team.calicoStatueEffects[1] == 2 && Equals(depth.GetValue(null), 133),
+                "Skull Cavern floor 133, desert festival rating, statue effect and deepest level are intact");
+            player.currentLocation = Game1.currentLocation = new GameLocation();
+            Check(Equals(Get(Call(service, "Access", story)!, "ReasonKey"), "replay.no-save-file"),
+                "Leaving a dynamic mine removes the mine restriction on an ordinary map");
+
+            Set(guard, "replay", coordinator);
+            foreach (string handoff in new[] { "OnReturnedToTitle", "OnSaveLoaded" })
+            {
+                Game1.exitToTitle = false;
+                Set(coordinator, "snapshot", FormatterServices.GetUninitializedObject(Type("ReplaySnapshot")));
+                Call(coordinator, "FailSafe", new IOException("injected recovery failure without a backup"));
+                object?[] saveArgs = [null];
+                Check(Game1.exitToTitle && Equals(Get(coordinator, "IsActive"), false)
+                    && Equals(Get(coordinator, "BlocksSaving"), true) && Equals(Call(guard, "BeforeSave", saveArgs), false)
+                    && saveArgs[0] is IEnumerator<int> empty && !empty.MoveNext(),
+                    "Unverifiable recovery exits to title and blocks saves after dropping the replay snapshot");
+                Check(Equals(Call(guard, "BeforeMutation"), true), "Loading a new world is not subject to replay mutation patches");
+                Call(coordinator, handoff);
+                Check(Equals(Get(coordinator, "BlocksSaving"), false) && Equals(Call(guard, "BeforeSave", saveArgs), true),
+                    handoff + " releases the temporary save block");
+            }
+        }
+        finally
+        {
+            floors.Remove(mine);
+            player.currentLocation = Game1.currentLocation = original;
+            Game1.exitToTitle = exiting;
+            Set(guard, "replay", previous);
+        }
+    }
+
+    private static void VerifyControllerStoryIsReadOnly(bool snappy)
+    {
+        var (app, _, favorites, _, _) = BuildApplicationFixture(unlockAll: true);
+        object identity = New("EventIdentity", "Data/Events/Town", "90101");
+        object entry = Call(currentCatalogFixture!, "Find", identity)!;
+        Set(entry, "IsControllerEvent", true);
+        Call(favorites, "Toggle", identity); // Simulate a legacy favorite without changing any real player files.
+        bool show = true;
+        Set(app, "ShowControllerEvents", (Func<bool>)(() => show));
+        Call(app, "Open");
+        Call(app, "OpenEvent", identity);
+        Check(activeMenuField?.GetType().Name == "GalleryMenu", "Only the story index may open a controller event");
+        Call(app, "OpenQuery", "90101");
+        var rows = (IList)Get(activeMenuField!, "rows")!;
+        Check(rows.Count == 1, "The enabled story index includes a controller event");
+        Call(activeMenuField!, "OpenRow", 0);
+        IClickableMenu detail = activeMenuField!;
+        Check(detail.GetType().Name == "GalleryEventDetailMenu" &&
+            detail.allClickableComponents.All(c => c.myID is not (1001 or 1002 or 1003 or 1005 or 1006 or 1008)),
+            "Controller detail has no replay, photo, rename, route, favorite or music controls");
+        Call(app, "Rename", identity);
+        Call(app, "OpenPhotos", identity);
+        Check(ReferenceEquals(activeMenuField, detail), "Direct navigation cannot bypass a read-only controller detail");
+        foreach (string bounds in new[] { "FavoriteBounds", "RenameBounds", "JukeboxBounds" })
+        {
+            Rectangle area = (Rectangle)Get(Type("GalleryEventDetailMenu"), bounds)!;
+            Point center = ((Rectangle)Call(detail, "ToScreen", area)!).Center;
+            detail.receiveLeftClick(center.X, center.Y);
+        }
+        Call(detail, "OpenPhotos");
+        Call(detail, "ToggleFavorite");
+        Check(ReferenceEquals(activeMenuField, detail) && Equals(Call(favorites, "IsFavorite", identity), true),
+            "Stale input and former button regions cannot mutate the controller favorite or open a tool");
+        Call(detail, "FocusComponent", 1000);
+        detail.receiveKeyPress(Keys.Up);
+        Check(detail.currentlySnappedComponent?.myID == 1004, "Read-only detail reaches source from Back");
+        cursor = detail.currentlySnappedComponent!.bounds.Center;
+        PressControllerButton(detail, Buttons.A);
+        Check(Equals(Get(Get(detail, "state")!, "SourceExpanded"), true), "Source still expands on read-only detail");
+        detail.receiveKeyPress(Keys.Down);
+        Check(detail.currentlySnappedComponent?.myID == 1000, "Read-only source returns focus to Back");
+        detail.receiveGamePadButton(Buttons.B);
+        Check(activeMenuField?.GetType().Name == "GalleryQueryMenu", "Controller detail returns to the index");
+        Call(app, "OpenMoments");
+        Check(((IList)Get(activeMenuField!, "items")!).Count == 0, "Controller favorites never appear among moments");
+
+        show = false;
+        Call(app, "Open");
+        Call(app, "OpenQuery", "90101");
+        Call(app, "OpenEvent", identity);
+        Check(activeMenuField?.GetType().Name == "GalleryQueryMenu" && ((IList)Get(activeMenuField, "rows")!).Count == 0,
+            $"Disabled controller entries stay hidden even with direct navigation (snappy={snappy})");
+        Call(app, "OpenMoments");
+        Check(((IList)Get(activeMenuField!, "items")!).Count == 0 && Equals(Call(favorites, "IsFavorite", identity), true),
+            "Toggling visibility never deletes old favorites or leaks a controller into moments");
+        Call(app, "Close");
+    }
+
     private static void VerifyBookSpreadsPaginationAndMoments(bool snappy)
     {
         var (app, photoStore, favStore, nameStore, _) = BuildApplicationFixture(unlockAll: true);
@@ -755,6 +909,157 @@ internal static class Stage4RuntimeChecks
         VerifyScenicWindowAndNavigation(app, mode);
     }
 
+    private static void VerifyDirectorNotebook(bool snappy)
+    {
+        var (locked, _, _, _, _) = BuildApplicationFixture(unlockAll: false);
+        Call(locked, "Open");
+        Call(locked, "OpenDirector", "Abigail", null);
+        Check(activeMenuField?.GetType().Name == "GalleryMenu", "director requires unlock even for known villagers");
+        var (app, _, _, _, monitor) = BuildApplicationFixture(unlockAll: true);
+        var originalSize = Game1.uiViewport;
+        IClickableMenu Menu() => activeMenuField!;
+        void Click(int id)
+        {
+            var menu = Menu();
+            cursor = menu.allClickableComponents.Single(c => c.myID == id).bounds.Center;
+            menu.receiveLeftClick(cursor.X, cursor.Y);
+        }
+        void Verify(int expected)
+        {
+            Check(Menu().GetType().Name == "GalleryDirectorMenu", "director opens via gallery history " + string.Join(" | ", monitor.Messages));
+            Check(((Array)Get(Get(Menu(), "Script")!, "Acts")!).Length == expected, "director scene count " + expected);
+        }
+        try
+        {
+            Call(app, "Open");
+            var service = Get(Get(app, "view")!, "DirectorService")!;
+            Set(service, "today", (Game1.uniqueIDForThisGame, Game1.stats.DaysPlayed, true, (string?)null));
+            Click(1012);
+            Verify(0);
+            Click(10);
+            Click(400);
+            Check(Menu().currentlySnappedComponent.myID == 400, "director multi-add keeps the chosen row focused");
+            Click(400);
+            Call(Menu(), "HandleControllerBack");
+            Verify(2);
+            Click(5);
+            Check((int)Get(Menu(), "playableCount")! == 1, "all routes counts a common scene only once");
+            Click(6);
+            Check((int)Get(Menu(), "playableCount")! == 2, "custom mode keeps repeated rows");
+            Click(2);
+            Set(Get(Menu(), "input")!, "Text", "Test script");
+            Call(Menu(), "FinishSearch");
+            var library = Get(app, "Scripts")!;
+            Check(Get(library, "Active") != null, "director saves a draft with repeated scenes");
+            Click(22);
+            Click(401); // The first row switches between key and all questions.
+            Check(Get(Menu(), "Panel")!.ToString() == "Answers", "question opens its answer panel");
+            Click(402);
+            Check(Get(Menu(), "Panel")!.ToString() == "Questions"
+                && ((Array)Get(Get(Menu(), "Act")!, "Choices")!).Length == 1, "answer selection belongs to one occurrence");
+            Call(Menu(), "HandleControllerBack");
+            Click(3);
+            Click(401);
+            Set(Get(Menu(), "input")!, "Text", "Test copy");
+            Call(Menu(), "FinishSearch");
+            Check(((IEnumerable)Get(library, "Scripts")!).Cast<object>().Count() == 2
+                && Equals(Get(Get(library, "Active")!, "Name"), "Test copy"), "save as preserves original script");
+            Click(3);
+            Click(400);
+            Set(Get(Menu(), "input")!, "Text", "Revised");
+            Call(Menu(), "FinishSearch");
+            Check(Equals(Get(Get(library, "Active")!, "Name"), "Revised"), "rename updates the active script");
+            Click(31);
+            Click(1);
+            Click(402);
+            Check(Get(Menu(), "Panel")!.ToString() == "Discard", "unsaved edits require a decision before switching");
+            Click(400);
+            Check(Get(Get(Menu(), "Script")!, "Mode")!.ToString() == "Cinema", "cancel switching retains unsaved settings");
+            Click(1);
+            Click(402);
+            Click(401);
+            Check(Equals(Get(Get(Menu(), "Script")!, "Name"), "Test script"), "confirmed switch loads the saved script");
+            Click(1);
+            Click(401);
+            Click(3);
+            Click(405);
+            Check(Get(Menu(), "Panel")!.ToString() == "Delete", "script deletion requires confirmation");
+            Click(401);
+            Check(((IEnumerable)Get(library, "Scripts")!).Cast<object>().Count() == 1
+                && Equals(Get(Get(Menu(), "Script")!, "Name"), "Test script"), "only the confirmed copy is deleted");
+            Call(Menu(), "HandleControllerBack");
+            Call(app, "OpenCharacter", "Abigail");
+            Click(1012);
+            Verify(13);
+            foreach (var (w, h) in new[] { (1920, 1080), (1280, 720), (960, 540), (1024, 768) })
+            {
+                Game1.uiViewport = new xTile.Dimensions.Rectangle(0, 0, w, h);
+                var menu = Menu();
+                menu.gameWindowSizeChanged(Rectangle.Empty, new Rectangle(0, 0, w, h));
+                var components = menu.allClickableComponents;
+                bool valid = components.All(c => c.bounds.Width > 0 && c.bounds.Height > 0 &&
+                    new Rectangle(0, 0, w, h).Contains(c.bounds) && components.All(other =>
+                        other == c || !other.bounds.Intersects(c.bounds)));
+                Check(valid, $"director controls fit without overlap at {w}x{h} (snappy={snappy})");
+                var entry = Type("ModEntry");
+                var buttons = Enumerable.Range(-1, 6).Select(i => (Rectangle)entry.GetMethod("DirectorButton", Flags)!.Invoke(null, [i])!)
+                    .Concat(new[] { "GetReplaySpeedButton", "GetPauseSceneButton", "GetScreenshotButton" }
+                        .Select(method => (Rectangle)entry.GetMethod(method, Flags)!.Invoke(null, null)!)).ToArray();
+                Check(buttons.All(r => new Rectangle(0, 0, w, h).Contains(r)
+                    && buttons.Count(other => other.Intersects(r)) == 1), $"director and replay HUDs are disjoint at {w}x{h}");
+                var hot = entry.GetMethod("OverTheaterControls", Flags)!;
+                bool Hit(Point p, bool director = true, bool camera = true) => (bool)hot.Invoke(null, [p.X, p.Y, director, camera])!;
+                Check(buttons.All(r => Hit(r.Center)) && !Hit(buttons[1].Center, false) && !Hit(buttons[^1].Center, true, false)
+                    && !Hit(new Point(w - 388, 48)) && !Hit(new Point(w / 2, h / 2))
+                    && entry.GetMethod("GetPortraitCompareButton", Flags) == null, $"hover follows enabled controls only at {w}x{h}");
+                var reached = new HashSet<int>();
+                var pending = new Queue<int>();
+                pending.Enqueue(100);
+                while (pending.TryDequeue(out int id))
+                {
+                    if (!reached.Add(id)) continue;
+                    for (int k = 0; k < 4; k++)
+                    {
+                        Call(menu, "Focus", id);
+                        menu.applyMovementKey(k);
+                        pending.Enqueue(menu.currentlySnappedComponent.myID);
+                    }
+                }
+                Check(reached.Count == components.Count, "all director controls reachable, missing " +
+                    string.Join(",", components.Where(c => !reached.Contains(c.myID)).Select(c => c.myID)));
+            }
+            Click(101);
+            var acts = (Array)Get(Get(Menu(), "Script")!, "Acts")!;
+            Check(!(bool)Get(acts.GetValue(0)!, "Enabled")!, "director checkbox toggles without losing item identity");
+            Click(14);
+            Check(Equals(Get(Get(Menu(), "Script")!, "Order")!.ToString(), "Custom"), "reorder enters free composition");
+            Menu().receiveGamePadButton(Buttons.RightShoulder);
+            Check((int)Get(Menu(), "First")! == 5, "controller advances five scenes");
+            Click(31);
+            Click(33);
+            Click(400);
+            Call(Menu(), "HandleControllerBack");
+            Check(Equals(Get(Get(Menu(), "Script")!, "Mode")!.ToString(), "Cinema")
+                && !(bool)Get(Get(Menu(), "Script")!, "Wedding")!, "cinema and wedding settings independent");
+            Call(app, "OnLocaleChanged", true);
+            Verify(13);
+            Check((int)Get(Menu(), "First")! == 5, "locale refresh preserves director queue and selection");
+            Call(Menu(), "HandleControllerBack");
+            Check(Menu().GetType().Name == "GalleryCharacterMenu", "back returns to album");
+            Call(app, "OpenEvent", New("EventIdentity", "Data/Events/Town", "90104"));
+            Click(1012);
+            Verify(10);
+            Check(Equals(Get(Get(Menu(), "Act")!, "EventId"), "90104"), "detail starts at selected scene");
+            Call(Menu(), "HandleControllerBack");
+            Check(Menu().GetType().Name == "GalleryEventDetailMenu", "back returns to detail");
+        }
+        finally
+        {
+            Game1.uiViewport = originalSize;
+            activeMenuField = null;
+        }
+    }
+
     private static void VerifyScenicWindowAndNavigation(object app, string mode)
     {
         // Open Abigail album and verify weather toggle button 1007 is removed
@@ -885,6 +1190,7 @@ internal static class Stage4RuntimeChecks
 
         object app = New("GalleryApplication", helper, monitor, catalogCache, photos, replayService,
             (Func<bool>)(() => unlockAll), (Action)(() => { }), appearance, sourceDetails, nameStore, favStore);
+        Set(app, "Scripts", New("DirectorScriptStore", Path.Combine(virtualRoot, "user-data"), (Action<string>)(_ => { }), inMemFs));
         Set(app, "ScenicPins", New("ScenicPinStore", Path.Combine(virtualRoot, "user-data"), (Action<string>)(_ => { }), inMemFs));
         Set(app, "textures", textures);
 
@@ -1040,11 +1346,16 @@ public class JukeboxAudioProbe : DispatchProxy
 public class FlakyStorageProxy : DispatchProxy
 {
     public object Inner = null!;
-    public int FailNextWrites;
+    public int FailNextWrites, FailNextReads;
 
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
-        if (method!.Name == "WriteNewFlushed" && FailNextWrites > 0)
+        if (method!.Name == "ReadAllText" && FailNextReads > 0)
+        {
+            FailNextReads--;
+            throw new IOException("Simulated transient read failure.");
+        }
+        if (method.Name == "WriteNewFlushed" && FailNextWrites > 0)
         {
             FailNextWrites--;
             throw new IOException("Simulated transient write failure.");

@@ -22,6 +22,7 @@ internal sealed class EventPhotoStore
     private readonly Dictionary<EventIdentity, EventPhotoSet> sets = [];
     private readonly Dictionary<EventIdentity, string> directories = [];
     private List<EventIdentity>? scannedWeddings;
+    private readonly Dictionary<EventIdentity, long> retryReadAt = [];
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
@@ -48,62 +49,100 @@ internal sealed class EventPhotoStore
 
     internal EventPhotoSet Read(EventIdentity identity)
     {
-        lock (sync)
+        lock (sync) return ReadCore(identity, retryNow: false);
+    }
+
+    // Cover lookups run every frame. Back off briefly on a sharing violation, but recheck before any write.
+    private EventPhotoSet ReadCore(EventIdentity identity, bool retryNow)
+    {
+        if (sets.TryGetValue(identity, out EventPhotoSet? cached) && (!retryNow || cached.ReadOnly))
+            return cached;
+        if (!retryNow && retryReadAt.TryGetValue(identity, out long retry) && Environment.TickCount64 < retry)
+            return new([], null, ReadOnly: true);
+
+        string folder = EventDirectory(identity);
+        var result = StorageDocument.Load(Path.Combine(folder, "index.json"), path => ReadDocument(path, identity),
+            () => Backups(folder), warn, set => RecoverActivePhotos(identity, set));
+        if (result.Status == StorageReadStatus.Unavailable)
         {
-            if (sets.TryGetValue(identity, out EventPhotoSet? value))
-                return value;
-            string path = Path.Combine(EventDirectory(identity), "index.json");
-            if (!fs.FileExists(path))
-                return sets[identity] = new([], null);
-            try { return sets[identity] = ReadDocument(path, identity); }
-            catch (NotSupportedException error)
-            {
-                warn(error.Message);
-                return sets[identity] = new([], null, ReadOnly: true);
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
-            {
-                warn($"Photo index unreadable: {error.Message}");
-                string archive = Path.Combine(EventDirectory(identity), "archive");
-                foreach (string backup in SafeEntries(() => fs.EnumerateFiles(archive, "index-*.json")).OrderByDescending(Path.GetFileName))
-                {
-                    try { return sets[identity] = ReadDocument(backup, identity); }
-                    catch (Exception backupError) when (backupError is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or NotSupportedException) { }
-                }
-                // Preserve an unreadable catalog until the player repairs it; never overwrite unknown data.
-                return sets[identity] = new([], null, ReadOnly: true);
-            }
+            sets.Remove(identity);
+            retryReadAt[identity] = Environment.TickCount64 + 1000;
+            return new([], null, ReadOnly: true);
         }
+        retryReadAt.Remove(identity);
+        return sets[identity] = result.Value ?? new([], null, ReadOnly: result.Status == StorageReadStatus.ReadOnly);
+    }
+
+    private IEnumerable<string> Backups(string folder)
+        => fs.EnumerateFiles(Path.Combine(folder, "archive"), "index-*.json")
+            .OrderByDescending(Path.GetFileName, StringComparer.Ordinal);
+
+    private EventPhotoSet RecoverActivePhotos(EventIdentity identity, EventPhotoSet recovered)
+    {
+        // The backup immediately before Archive still references the removed cover.
+        // A move can be interrupted after creating the archive or moving just one of the two files.
+        var archived = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string folder in fs.EnumerateDirectories(Path.Combine(EventDirectory(identity), "archive")))
+        {
+            string name = Path.GetFileName(folder);
+            if (name.Length == 65 && name[32] == '-' && Guid.TryParseExact(name.AsSpan(0, 32), "N", out _)
+                && Guid.TryParseExact(name.AsSpan(33), "N", out _))
+                archived.Add(name[..32]);
+        }
+
+        // Either file is displayable. A permission error must not be interpreted as a deletion.
+        bool Exists(string path)
+        {
+            try { fs.GetFileLength(path); return true; }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return false; }
+        }
+        EventPhoto[] active = recovered.Photos.Where(photo => !archived.Contains(photo.Id)
+            && (Exists(ImagePath(identity, photo.Id)) || Exists(ImagePath(identity, photo.Id, thumbnail: true)))).ToArray();
+        return recovered with
+        {
+            Photos = active,
+            CoverId = active.Any(photo => photo.Id == recovered.CoverId) ? recovered.CoverId : null
+        };
     }
 
     internal IReadOnlyList<(EventIdentity Identity, EventPhotoSet Photos)> ReadWeddingMemories()
     {
         lock (sync)
         {
-            if (scannedWeddings is null)
+            List<EventIdentity>? weddings = scannedWeddings;
+            if (weddings is null)
             {
+                bool complete = true;
                 HashSet<EventIdentity> found = [];
                 foreach ((EventIdentity key, EventPhotoSet cached) in sets)
                 {
                     if (WeddingMemento.IsWeddingIdentity(key) && (cached.Photos.Count > 0 || cached.WeddingDate is not null))
                         found.Add(key);
                 }
-                foreach (string subDir in SafeEntries(() => fs.EnumerateDirectories(directory)))
+                try
                 {
-                    if (TryDiscoverWeddingIdentity(subDir, out EventIdentity weddingId))
+                    foreach (string subDir in fs.EnumerateDirectories(directory))
                     {
-                        EventPhotoSet loaded = Read(weddingId);
-                        if (loaded.Photos.Count > 0 || loaded.WeddingDate is not null)
-                            found.Add(weddingId);
+                        var result = StorageDocument.Load(Path.Combine(subDir, "index.json"), ReadIndex,
+                            () => Backups(subDir), warn);
+                        if (result.Status == StorageReadStatus.Unavailable) complete = false;
+                        if (result.Value is not { } document) continue;
+                        EventIdentity id = new(document.AssetName, document.EventId);
+                        if (!WeddingMemento.IsWeddingIdentity(id)) continue;
+                        EventPhotoSet loaded = ReadCore(id, retryNow: true);
+                        if (retryReadAt.ContainsKey(id)) complete = false;
+                        if (loaded.Photos.Count > 0 || loaded.WeddingDate is not null) found.Add(id);
                     }
                 }
-                scannedWeddings = found
-                    .OrderBy(id => id.StorageEventId, StringComparer.Ordinal)
-                    .ToList();
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    warn("Photo directories could not be listed: " + error.Message);
+                    complete = false;
+                }
+                weddings = found.OrderBy(id => id.StorageEventId, StringComparer.Ordinal).ToList();
+                if (complete) scannedWeddings = weddings;
             }
-
-            return scannedWeddings
-                .Select(id => (id, Read(id)))
+            return weddings.Select(id => (id, Read(id)))
                 .Where(pair => pair.Item2.Photos.Count > 0 || pair.Item2.WeddingDate is not null)
                 .ToArray();
         }
@@ -198,7 +237,7 @@ internal sealed class EventPhotoStore
             string formerIndex = Path.Combine(EventDirectory(former), "index.json");
             if (current == former || !fs.FileExists(formerIndex))
                 return false;
-            EventPhotoSet source = Read(former), target = Read(current);
+            EventPhotoSet source = ReadCore(former, retryNow: true), target = ReadCore(current, retryNow: true);
             if (source.ReadOnly || target.ReadOnly)
                 return false;
             EventPhoto[] added = source.Photos.Where(photo => target.Photos.All(existing => existing.Id != photo.Id)).ToArray();
@@ -287,7 +326,7 @@ internal sealed class EventPhotoStore
 
     private EventPhotoSet Writable(EventIdentity identity)
     {
-        EventPhotoSet set = Read(identity);
+        EventPhotoSet set = ReadCore(identity, retryNow: true);
         if (set.ReadOnly)
             throw new InvalidOperationException("Photo catalog is read-only; see the SMAPI log.");
         return set;
@@ -300,22 +339,39 @@ internal sealed class EventPhotoStore
         fs.CreateDirectory(archive);
         string path = Path.Combine(folder, "index.json");
         string temporary = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".tmp");
-        fs.WriteNewFlushed(temporary, JsonSerializer.SerializeToUtf8Bytes(new PhotoDocument
+        bool committed = false;
+        try
         {
-            AssetName = identity.AssetName,
-            EventId = identity.StorageEventId,
-            CoverId = set.CoverId,
-            WeddingDate = set.WeddingDate,
-            Photos = set.Photos.ToList()
-        }, JsonOptions));
-        if (fs.FileExists(path))
-        {
-            fs.ReplaceFile(temporary, path, Path.Combine(archive, $"index-{DateTime.UtcNow:yyyyMMddHHmmssfffffff}-{Guid.NewGuid():N}.json"));
-            TrimIndexBackups(archive);
+            StorageDocument.WriteNew(fs, temporary, JsonSerializer.SerializeToUtf8Bytes(new PhotoDocument
+            {
+                AssetName = identity.AssetName,
+                EventId = identity.StorageEventId,
+                CoverId = set.CoverId,
+                WeddingDate = set.WeddingDate,
+                Photos = set.Photos.ToList()
+            }, JsonOptions));
+            if (fs.FileExists(path))
+            {
+                fs.ReplaceFile(temporary, path, Path.Combine(archive, $"index-{DateTime.UtcNow:yyyyMMddHHmmssfffffff}-{Guid.NewGuid():N}.json"));
+                TrimIndexBackups(archive);
+            }
+            else
+                fs.MoveFile(temporary, path);
+            committed = true;
+            sets[identity] = set;
         }
-        else
-            fs.MoveFile(temporary, path);
-        sets[identity] = set;
+        finally
+        {
+            if (!committed)
+            {
+                // Another writer may have changed the index during the failed operation.
+                sets.Remove(identity);
+                if (WeddingMemento.IsWeddingIdentity(identity)) scannedWeddings = null;
+                try { fs.DeleteFile(temporary); }
+                catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException)
+                { warn("Unable to remove temporary photo index: " + cleanup.Message); }
+            }
+        }
     }
 
     private void TrimIndexBackups(string archive)
@@ -333,11 +389,7 @@ internal sealed class EventPhotoStore
 
     private EventPhotoSet ReadDocument(string path, EventIdentity identity)
     {
-        if (fs.GetFileLength(path) > 4 * 1024 * 1024)
-            throw new InvalidDataException("Photo catalog is too large.");
-        PhotoDocument document = JsonSerializer.Deserialize<PhotoDocument>(fs.ReadAllText(path)) ?? throw new InvalidDataException("Empty photo catalog.");
-        if (document.Version != 1)
-            throw new NotSupportedException($"Unsupported photo catalog version {document.Version}; left untouched.");
+        PhotoDocument document = ReadIndex(path);
         if (new EventIdentity(document.AssetName, document.EventId) != identity || document.Photos is null
             || document.Photos.Any(photo => photo is null || !Guid.TryParseExact(photo.Id, "N", out _) || photo.Width <= 0 || photo.Height <= 0)
             || document.Photos.Select(photo => photo.Id).Distinct().Count() != document.Photos.Count
@@ -347,59 +399,8 @@ internal sealed class EventPhotoStore
         return new(document.Photos, document.CoverId, WeddingDate: document.WeddingDate?.Normalized());
     }
 
-    private bool TryDiscoverWeddingIdentity(string subDir, out EventIdentity identity)
-    {
-        string indexPath = Path.Combine(subDir, "index.json");
-        if (fs.FileExists(indexPath))
-        {
-            try
-            {
-                if (TryPeekWeddingIdentity(indexPath, out identity))
-                    return true;
-                return false;
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
-            {
-                string archive = Path.Combine(subDir, "archive");
-                foreach (string backup in SafeEntries(() => fs.EnumerateFiles(archive, "index-*.json")).OrderByDescending(Path.GetFileName))
-                {
-                    try
-                    {
-                        if (TryPeekWeddingIdentity(backup, out identity))
-                            return true;
-                    }
-                    catch { }
-                }
-            }
-        }
-        identity = default;
-        return false;
-    }
-
-    private string[] SafeEntries(Func<IEnumerable<string>> enumerate)
-    {
-        try { return enumerate().ToArray(); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            warn("Photo directories or backups could not be listed: " + error.Message);
-            return [];
-        }
-    }
-
-    private bool TryPeekWeddingIdentity(string path, out EventIdentity identity)
-    {
-        identity = default;
-        if (fs.GetFileLength(path) > 4 * 1024 * 1024)
-            return false;
-        PhotoDocument? document = JsonSerializer.Deserialize<PhotoDocument>(fs.ReadAllText(path));
-        if (document is null || document.Version != 1)
-            return false;
-        EventIdentity candidate = new(document.AssetName, document.EventId);
-        if (!WeddingMemento.IsWeddingIdentity(candidate))
-            return false;
-        identity = candidate;
-        return true;
-    }
+    private PhotoDocument ReadIndex(string path)
+        => StorageDocument.ReadV1<PhotoDocument>(fs, path, allowLegacyPhotoIndex: true);
 
     private sealed class PhotoDocument
     {

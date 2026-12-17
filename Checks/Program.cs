@@ -14,7 +14,7 @@ ConditionStage1Checks.Run(FakeSplitArgs);
 ConditionReadabilityChecks.Run();
 SourceStage1Checks.Run();
 Stage2Checks.Run(FakeSplitArgs);
-PortraitComparisonChecks.Run();
+ReplayPortraitChecks.Run();
 Stage3Checks.Run();
 Stage4Checks.Run();
 
@@ -37,6 +37,7 @@ StoryQueryChecks.Run();
 QueryUpgradeChecks.Run();
 StoryCatalogChecks.Run();
 StoryReplayChecks.Run();
+DirectorChecks.Run();
 ConditionCoverageChecks.Run(FakeSplitArgs);
 if (args.Contains("--benchmark-search"))
     GallerySearchChecks.Benchmark();
@@ -499,6 +500,33 @@ EventFragments crossLocation = EventFragmentCollector.Collect(
     _ => null
 );
 Check(crossLocation.Scripts.Count == 2 && crossLocation.MissingKeys.Count == 0);
+// A nonempty composite target index used to break the entire catalog diagnostics export.
+EventFragments diagnosticFragments = EventFragmentCollector.Collect(
+    "fork Strings:shared|changeLocation Pool|switchEvent Strings:shared|fork 1 Strings:shared true|fork absent",
+    "Town", location => new Dictionary<string, string> { ["Strings:shared"] = "speak Alissa " + location },
+    script => script.Split('|'), command => command.Split(' '), _ => "speak Alissa 翻译");
+GalleryEvent diagnosticEntry = adapted with { Resolved = townResolved with { Fragments = diagnosticFragments } };
+using (var output = new MemoryStream())
+{
+    var payload = new { Catalog = new GalleryCatalog([], [diagnosticEntry], [adapted]) };
+    JsonSerializer.Serialize(output, payload);
+    using var document = JsonDocument.Parse(output.ToArray());
+    JsonElement catalogJson = document.RootElement.GetProperty("Catalog");
+    JsonElement entryJson = catalogJson.GetProperty("Events")[0];
+    JsonElement fragmentJson = entryJson.GetProperty("Resolved").GetProperty("Fragments");
+    JsonElement targets = fragmentJson.GetProperty("ResolvedTargets");
+    Check(targets.GetArrayLength() == 3 && targets.EnumerateArray().All(target => target.GetProperty("Key").GetString() == "Strings:shared"),
+        "catalog diagnostics retain same-key targets across locations and translations");
+    foreach (var (target, script) in diagnosticFragments.ResolvedTargets!)
+        Check(targets.EnumerateArray().Any(row => row.GetProperty("NormalizedLocation").GetString() == target.NormalizedLocation
+            && row.GetProperty("IsTranslation").GetBoolean() == target.IsTranslation && row.GetProperty("Script").GetString() == script),
+            "catalog diagnostics retain each script under its exact target");
+    Check(fragmentJson.GetProperty("MissingTargets")[0].GetProperty("Key").GetString() == "absent"
+        && fragmentJson.GetProperty("ScriptsByKey").GetProperty("Strings:shared").GetString() == "speak Alissa Town"
+        && entryJson.GetProperty("Fragments").GetProperty("ResolvedTargets").GetArrayLength() == 3
+        && catalogJson.GetProperty("ExcludedEvents")[0].GetProperty("Fragments").GetProperty("ResolvedTargets").ValueKind == JsonValueKind.Null,
+        "diagnostics preserve missing fragments, legacy keys, the direct alias and absent indexes");
+}
 Check(GalleryLayout.Center(1706, 960, 1672, 941) == (17, 9));
 Check(GalleryLayout.Center(1280, 720, 1672, 941) == (-196, -110));
 Check(GalleryLayout.Changed(1280, 720, 1706, 960));
@@ -1238,6 +1266,9 @@ string[] Placeholders(string text) => placeholderPattern.Matches(text).Select(ma
 foreach (string localeFile in localeFiles)
 {
     Dictionary<string, string> translated = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(localeFile))!;
+    Check(translated.Where(p => p.Key.StartsWith("director.", StringComparison.Ordinal))
+        .All(p => !string.IsNullOrWhiteSpace(p.Value) && p.Value.IndexOfAny(['←', '→', '▶', '◀', '♪', '「', '」']) < 0),
+        "director labels are present and avoid unsupported glyphs: " + Path.GetFileName(localeFile));
     Check(translated.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(defaultLocale.Keys), "locale keys match default.json: " + Path.GetFileName(localeFile));
     Check(translated.All(pair => Placeholders(pair.Value).SequenceEqual(Placeholders(defaultLocale[pair.Key]))),
         "locale placeholders match default.json: " + Path.GetFileName(localeFile));

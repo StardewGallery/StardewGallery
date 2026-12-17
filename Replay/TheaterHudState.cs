@@ -1,10 +1,6 @@
 namespace StardewGallery;
 
-/// <summary>
-/// Tracks idle ticks and smooth opacity fade for the top-right replay theater HUD.
-/// After ~3 seconds (180 ticks at 60 fps) with no mouse movement and no theater key input,
-/// the HUD smoothly fades to 0 and immediately restores to full opacity on input.
-/// </summary>
+/// <summary>Shared visibility of both control bars. Each new event starts a fresh scene.</summary>
 internal sealed class TheaterHudState
 {
     internal const int IdleDelayTicks = 180;
@@ -14,6 +10,11 @@ internal sealed class TheaterHudState
     private int lastMouseX;
     private int lastMouseY;
     private bool mouseInitialized;
+    private bool hoverOnly;
+    private object? scene;
+
+    internal bool HasScene => scene is not null;
+    internal bool IsCurrent(object? playing) => playing != null && ReferenceEquals(playing, scene);
 
     internal int IdleTicks => idleTicks;
 
@@ -33,29 +34,42 @@ internal sealed class TheaterHudState
 
     internal void Reset()
     {
+        scene = null;
         idleTicks = 0;
-        mouseInitialized = false;
+        mouseInitialized = hoverOnly = false;
     }
 
     internal void NotifyActivity()
     {
-        idleTicks = 0;
+        if (!hoverOnly) idleTicks = 0;
     }
 
-    internal void Tick(int mouseX, int mouseY)
+    internal void UpdateScene(object playing, bool hideOnStart, int mouseX, int mouseY, bool overControls)
     {
+        if (!IsCurrent(playing) || hoverOnly != hideOnStart)
+        {
+            scene = playing;
+            hoverOnly = hideOnStart;
+            mouseInitialized = false;
+            idleTicks = hoverOnly ? IdleDelayTicks + FadeDurationTicks : 0;
+        }
+        Tick(mouseX, mouseY, overControls);
+    }
+
+    internal void Tick(int mouseX, int mouseY, bool overControls = false)
+    {
+        bool moved = mouseInitialized && (mouseX != lastMouseX || mouseY != lastMouseY);
+        lastMouseX = mouseX;
+        lastMouseY = mouseY;
         if (!mouseInitialized)
         {
+            // The pointer may still be on Next or Repeat from the preceding act.
             mouseInitialized = true;
-            lastMouseX = mouseX;
-            lastMouseY = mouseY;
             return;
         }
 
-        if (mouseX != lastMouseX || mouseY != lastMouseY)
+        if (hoverOnly ? overControls && (moved || IsVisible) : moved)
         {
-            lastMouseX = mouseX;
-            lastMouseY = mouseY;
             idleTicks = 0;
             return;
         }

@@ -34,7 +34,8 @@ internal sealed class ReplaySceneEnvironmentScope : IDisposable
         ReplaySceneEnvironmentScope scope = new(location) { monitor = monitor };
         scope.TryApply("季节", () => scope.ApplySeason(environment.Season), monitor);
         scope.TryApply("时间", () => scope.ApplyTime(environment.Time), monitor);
-        scope.TryApply("天气", () => scope.ApplyWeather(environment.Weather), monitor);
+        if (!environment.KeepWeather)
+            scope.TryApply("天气", () => scope.ApplyWeather(environment.Weather), monitor);
         return scope;
     }
 

@@ -5,6 +5,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
+    <!-- Harmony 2.2 / MonoMod installs and removes JIT detours inside this isolated test host. -->
+    <TieredCompilation>false</TieredCompilation>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="Stardew Valley"><HintPath>$(GamePath)/Stardew Valley.dll</HintPath></Reference>

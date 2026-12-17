@@ -39,7 +39,7 @@ internal sealed class ScenicPinStore
 
     internal bool Set(string name, string? variant)
     {
-        Load();
+        Load(forWrite: true);
         name = name.Trim();
         if (readOnly || name.Length == 0 || variant is not null && string.IsNullOrWhiteSpace(variant))
             return false;
@@ -60,9 +60,7 @@ internal sealed class ScenicPinStore
             var records = next.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)
                 .Select(pair => new PinRecord(pair.Key, pair.Value)).ToList();
             byte[] payload = JsonSerializer.SerializeToUtf8Bytes(new Document(1, records));
-            if (payload.Length > 4 * 1024 * 1024)
-                throw new IOException("Scenic pins document is too large.");
-            fs.WriteNewFlushed(pending, payload);
+            StorageDocument.WriteNew(fs, pending, payload);
 
             if (fs.FileExists(FilePath))
             {
@@ -107,57 +105,17 @@ internal sealed class ScenicPinStore
             .OrderByDescending(path => fs.GetLastWriteTimeUtc(path))
             .ThenByDescending(Path.GetFileName, StringComparer.Ordinal);
 
-    private string[] RecoveryBackups()
+    private void Load(bool forWrite = false)
     {
-        try { return Backups().ToArray(); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return []; }
-    }
-
-    private void Load()
-    {
-        if (pins is not null)
-            return;
-        pins = new(StringComparer.OrdinalIgnoreCase);
-        try
-        {
-            if (!fs.FileExists(FilePath)) return;
-            pins = Read(FilePath);
-        }
-        catch (NotSupportedException error)
-        {
-            readOnly = true;
-            warn("Scenic pins are read-only: " + error.Message);
-        }
-        catch (Exception error) when (error is JsonException or InvalidDataException)
-        {
-            foreach (string backup in RecoveryBackups())
-            {
-                try
-                {
-                    pins = Read(backup);
-                    warn($"Scenic pins file was damaged ({error.Message}); restored the backup {Path.GetFileName(backup)}.");
-                    return;
-                }
-                catch (Exception backupError) when (backupError is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or NotSupportedException) { }
-            }
-            readOnly = true;
-            warn("Scenic pins are read-only: " + error.Message);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            readOnly = true;
-            warn("Scenic pins are read-only: " + error.Message);
-        }
+        if (pins is not null && (!forWrite || readOnly)) return;
+        var result = StorageDocument.Load(FilePath, Read, Backups, warn);
+        readOnly = result.Status != StorageReadStatus.Writable;
+        pins = result.Value ?? new(StringComparer.OrdinalIgnoreCase);
     }
 
     private Dictionary<string, string> Read(string path)
     {
-        if (fs.GetFileLength(path) > 4 * 1024 * 1024)
-            throw new InvalidDataException("Scenic pins document is too large.");
-        Document doc = JsonSerializer.Deserialize<Document>(fs.ReadAllText(path))
-            ?? throw new InvalidDataException("Empty scenic pins document.");
-        if (doc.Version != 1)
-            throw new NotSupportedException($"Unsupported scenic pins document version {doc.Version}; left untouched.");
+        Document doc = StorageDocument.ReadV1<Document>(fs, path);
         if (doc.Pins is null)
             throw new InvalidDataException("Scenic pins document has no Pins list.");
 

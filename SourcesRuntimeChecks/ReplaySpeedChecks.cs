@@ -22,8 +22,14 @@ internal static class ReplaySpeedChecks
     {
         Type coordinatorType = mod.GetType("StardewGallery.ReplayCoordinator", true)!;
         Type patchesType = mod.GetType("StardewGallery.ReplaySpeedPatches", true)!;
-        object coordinator = FormatterServices.GetUninitializedObject(coordinatorType);
         const string modId = "Gallery.ReplaySpeedChecks";
+        var registry = DispatchProxy.Create<IModRegistry, AssemblyLoadProbeProxy>();
+        ((AssemblyLoadProbeProxy)(object)registry).Values["get_ModID"] = modId;
+        var helper = DispatchProxy.Create<IModHelper, AssemblyLoadProbeProxy>();
+        ((AssemblyLoadProbeProxy)(object)helper).Values["get_ModRegistry"] = registry;
+        object coordinator = Activator.CreateInstance(coordinatorType, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+            binder: null, args: [DispatchProxy.Create<IMonitor, AssemblyLoadProbeProxy>(), helper,
+                (Func<bool>)(() => false), (Func<bool>)(() => false)], culture: null)!;
         var fixture = new Harmony(modId + ".Fixture");
         var production = new Harmony(modId);
         var input = new GameTime(TimeSpan.FromSeconds(9), TimeSpan.FromMilliseconds(16), true);
@@ -60,10 +66,6 @@ internal static class ReplaySpeedChecks
             AccessTools.Method(typeof(Event), "SetupEventCommandsIfNeeded").Invoke(null, null);
             if (!Event.TryGetEventCommandHandler("jump", out _) || !Event.TryGetEventCommandHandler("showFrame", out _))
                 throw new InvalidOperationException("Native recursive command registration is missing from the fixture.");
-            var registry = DispatchProxy.Create<IModRegistry, AssemblyLoadProbeProxy>();
-            ((AssemblyLoadProbeProxy)(object)registry).Values["get_ModID"] = modId;
-            var helper = DispatchProxy.Create<IModHelper, AssemblyLoadProbeProxy>();
-            ((AssemblyLoadProbeProxy)(object)helper).Values["get_ModRegistry"] = registry;
             AccessTools.Method(patchesType, "Apply").Invoke(null, new[] { helper, coordinator });
 
             foreach ((int multiplier, int expectedMs) in new[] { (1, 16), (2, 32), (4, 64) })

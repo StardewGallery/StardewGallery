@@ -77,14 +77,14 @@ internal static class CharacterStoryProgress
 /// </summary>
 internal static class ParallelBranchAnalyzer
 {
-    private enum RomanceStage
+    internal enum RomanceStage
     {
         None = 0,
         Dating = 1,
         MarriedOrRoommate = 2
     }
 
-    private sealed record EventConditionFacts(
+    internal sealed record EventConditionFacts(
         GalleryEvent Entry,
         string OwnerKey,
         int MaxOwnerPoints,
@@ -424,10 +424,10 @@ internal static class ParallelBranchAnalyzer
         return false;
     }
 
-    private static EventConditionFacts ReadFacts(GalleryEvent entry, ConditionParser parser)
+    internal static EventConditionFacts ReadFacts(GalleryEvent entry, ConditionParser parser)
     {
         string ownerKey = string.Join("&", entry.Ownership.Owners.Select(owner => owner.Name).OrderBy(name => name, StringComparer.Ordinal));
-        int maxPoints = entry.Ownership.Owners.Max(owner => owner.FriendshipPoints ?? 0);
+        int maxPoints = entry.Ownership.Owners.Select(owner => owner.FriendshipPoints ?? 0).DefaultIfEmpty().Max();
         RomanceStage romanceStage = RomanceStage.None;
         HashSet<string> singleRequiredEvents = new(StringComparer.Ordinal);
         HashSet<string> forbiddenEvents = new(StringComparer.Ordinal);

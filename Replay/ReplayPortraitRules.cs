@@ -1,16 +1,13 @@
 namespace StardewGallery;
 
-internal enum PortraitCompareMode
+internal static class ReplayPortraitRules
 {
-    Modded = 0,
-    Vanilla = 1,
-    Split = 2
-}
+    internal const string Modded = "Modded";
+    internal const string Vanilla = "Vanilla";
+    internal static string NormalizeMode(string? value) =>
+        string.Equals(value?.Trim(), Vanilla, StringComparison.OrdinalIgnoreCase) ? Vanilla : Modded;
 
-internal static class PortraitComparisonRules
-{
     internal const int CellSize = 64;
-    internal const double HoldThresholdMs = 220.0;
     private const string PortraitsPrefix = "Portraits/";
 
     /// <summary>
@@ -167,117 +164,5 @@ internal static class PortraitComparisonRules
         int frame = ClampPortraitFrame(textureWidth, textureHeight, requestedFrame);
         sourceRect = ((frame % cols) * CellSize, (frame / cols) * CellSize, CellSize, CellSize);
         return true;
-    }
-
-    /// <summary>
-    /// Computes the vertical split axis X coordinate along the vanilla portrait centerline (boxX + boxWidth - 224)
-    /// when the dialogue box is wide enough for the 448px portrait compartment, falling back to viewportWidth / 2
-    /// and clamping inside [1, Math.Max(1, viewportWidth - 1)].
-    /// </summary>
-    internal static int ComputeSplitX(int boxX, int boxWidth, int viewportWidth)
-    {
-        int maxSplit = Math.Max(1, viewportWidth - 1);
-        int rawSplit = boxWidth >= 448 ? boxX + boxWidth - 224 : viewportWidth / 2;
-        return Math.Clamp(rawSplit, 1, maxSplit);
-    }
-}
-
-internal sealed class PortraitComparisonStateMachine
-{
-    internal const double HoldThresholdMs = PortraitComparisonRules.HoldThresholdMs;
-
-    private PortraitCompareMode preHoldMode = PortraitCompareMode.Modded;
-    private double holdStartMs;
-    private string? currentDialogueKey;
-
-    internal PortraitCompareMode Mode { get; private set; } = PortraitCompareMode.Modded;
-    internal bool IsHolding { get; private set; }
-    internal bool HoldTriggeredSplit { get; private set; }
-
-    internal void BeginPress(double nowMs)
-    {
-        if (IsHolding)
-            return;
-        preHoldMode = Mode;
-        holdStartMs = nowMs;
-        IsHolding = true;
-        HoldTriggeredSplit = false;
-    }
-
-    /// <summary>Returns true on the tick the hold crosses &gt;220 ms and enters Split mode.</summary>
-    internal bool UpdateHold(double nowMs)
-    {
-        if (!IsHolding || HoldTriggeredSplit)
-            return false;
-        if (nowMs - holdStartMs > HoldThresholdMs)
-        {
-            HoldTriggeredSplit = true;
-            Mode = PortraitCompareMode.Split;
-            return true;
-        }
-        return false;
-    }
-
-    /// <summary>
-    /// Ends the active press: &gt;220 ms hold keeps Split active on screen hands-free;
-    /// short press from Split returns to Modded; short press otherwise toggles Modded &lt;-&gt; Vanilla.
-    /// </summary>
-    internal PortraitCompareMode EndPress() => EndPress(out _);
-
-    internal PortraitCompareMode EndPress(out bool changedMode)
-    {
-        if (!IsHolding)
-        {
-            changedMode = false;
-            return Mode;
-        }
-        IsHolding = false;
-        if (HoldTriggeredSplit)
-        {
-            HoldTriggeredSplit = false;
-            Mode = PortraitCompareMode.Split;
-            changedMode = false;
-        }
-        else
-        {
-            Mode = preHoldMode switch
-            {
-                PortraitCompareMode.Modded => PortraitCompareMode.Vanilla,
-                PortraitCompareMode.Vanilla => PortraitCompareMode.Modded,
-                _ => PortraitCompareMode.Modded
-            };
-            changedMode = true;
-        }
-        return Mode;
-    }
-
-    /// <summary>Cancels any in-progress hold without reverting an already-sticky Split mode.</summary>
-    internal void CancelHold()
-    {
-        if (!IsHolding)
-            return;
-        IsHolding = false;
-        HoldTriggeredSplit = false;
-    }
-
-    /// <summary>Resets mode and active hold when switching to a different dialogue/speaker or closing dialogue.</summary>
-    internal void SyncDialogueContext(string? dialogueKey)
-    {
-        if (string.Equals(currentDialogueKey, dialogueKey, StringComparison.Ordinal))
-            return;
-        currentDialogueKey = dialogueKey;
-        IsHolding = false;
-        HoldTriggeredSplit = false;
-        Mode = PortraitCompareMode.Modded;
-        preHoldMode = PortraitCompareMode.Modded;
-    }
-
-    internal void Reset()
-    {
-        currentDialogueKey = null;
-        IsHolding = false;
-        HoldTriggeredSplit = false;
-        Mode = PortraitCompareMode.Modded;
-        preHoldMode = PortraitCompareMode.Modded;
     }
 }

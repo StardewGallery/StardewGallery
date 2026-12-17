@@ -1261,7 +1261,7 @@ internal sealed class GalleryQueryMenu : IClickableMenu, IGallerySearchMenu
             {
                 bool unlocked = context.IsStoryUnlocked(entry);
                 bool parallel = context.IsParallelBranch(entry);
-                Texture2D? cover = context.Photos.Cover(entry.Resolved.Identity);
+                Texture2D? cover = entry.IsStory ? context.Photos.Cover(entry.Resolved.Identity) : null;
                 if (cover is not null)
                     GalleryPhotos.DrawCover(b, cover, thumbRect, unlocked ? Color.White : new Color(215, 210, 198));
                 else if (!seen)

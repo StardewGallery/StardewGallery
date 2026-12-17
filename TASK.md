@@ -64,9 +64,9 @@
   - `--stage3`：**26 / 26** 原生婚礼事件识别、静默自动留影、冷启动单资产核查、`HD Portraits` 运行时适配与详情页方案 C 收藏/改名按钮检查通过。
   - `--stage4`：**104 / 104** 草地自然漫步与非标贴图回退、书签 `[Home, Query/Moments]` 返回栈、故事索引书页内羊皮纸下拉浮层（搜索过滤/手柄选择/Esc 关闭）、皮质手账化前置页/剧照页/改名浮窗、社交页偶遇徽章缓存与点击直达、清晨偶遇 HUD 提示及既有双吸附模式导航检查通过。
 
-## 待实机验收与交接说明（下一棒必读）
+## 2.12.0 验收与交接记录
 
-### 1. 当前工作区与发布状态（2.12.0 正式发布）
+### 1. 当时的工作区与发布状态（当前版本见 [manifest.json](manifest.json)）
 - **版本状态**：已定版为 **`2.12.0`**（同步 `StardewGallery.csproj`、`manifest.json`、`CHANGELOG.md`、`README.md` 及 `docs/RELEASE_2.12.0_NOTES.md`，保留稳定 `UniqueID` 与 `EntryDll`）。
 - **正式打包与验证**：通过 `tools/Package-Release.ps1` 生成 `./release/StardewGallery-2.12.0-Nexus.zip`，并全量通过 `Checks`、`PersistenceChecks` 及 13 项 `SourcesRuntimeChecks`；本地 `Mods/StardewGallery` 更新时完整保留玩家数据（`config.json`、`event-photos/`、`user-data/`）。
 - **美术原稿与备份位置**：
@@ -74,7 +74,7 @@
   - 被替换的 3 张旧版书本主底图原件已按工作区规范归档备份至仓库外回收目录（附 SHA-256 `MANIFEST.txt`）。
 
 ### 2. 接手开发与验证注意事项（避坑指南）
-- **严禁无参运行整套 `Checks`**：旧套件中的 `EventDefinitionChecks` / `ModDirectoryDiscoveryChecks` 会删除临时测试目录，触发工作区零删除红线。日常验证请使用定向无损参数：
+- **验证入口**：日常按改动范围选择检查。完整逻辑回归运行 `dotnet run --project Checks/StardewGallery.Checks.csproj -c Release`，发布前按 [BUILDING.md](BUILDING.md) 运行 `tools/Verify-Local.ps1`。测试可以清理本次在隔离目录创建的夹具，保留玩家存档、配置与原始素材。以下为本阶段使用过的命令：
   - `dotnet build StardewGallery.csproj -c Release -p:GamePath="<GamePath>"`
   - `dotnet run --project Checks/StardewGallery.Checks.csproj -c Release -- --appearance`（自动运行 `[ModuleInitializer]` `GallerySpreadChecks` 校验全部 32 张 PNG 头与布局不相交）
   - `dotnet run --project Checks/StardewGallery.Checks.csproj -c Release -- --stage4`（覆盖阶段 1–4 纯内存套件与 12 语言 623 键审计）
@@ -84,7 +84,13 @@
   - 书本卷轴标题统一走 `GalleryDrawing.DrawBookTitle`（子矩阵原点 + `width: 999999`），切勿直接在大 `X` 坐标调用 `SpriteText.drawString`（会被原版按 `Game1.uiViewport.Width` 误判越界强行折行）。
   - 严禁在 UI 文本或 `i18n/*.json` 中写入星露谷点阵字库缺失的符号（如 `←`、`→`、`▶`、`◀`、`♪`，以及简体中文 `zh.json` 中的直角引号 `「」`），图标统一走 `GalleryUiSkin` 像素图集。
 
-### 3. 后续收尾与正式发版清单
+### 3. 该阶段的收尾与发版清单
 1. **实机体验反馈微调**：根据玩家在整合包（如 SVE、Visit Mount Vapius 等）及不同分辨率 / UI 缩放 / 手柄下的实机体验，按需微调细节并重新覆盖更新至 `<GamePath>/Mods/StardewGallery`（注意保留 `config.json`、`event-photos/`、`user-data/`）。
 2. **定版号与更新日志**：实机确认满意后，确定正式新版本号（如 `2.11.0` 或 `3.0.0`），同步更新 `StardewGallery.csproj`、`manifest.json`、`CHANGELOG.md` 与双语 `README.md`。
 3. **打包与归档**：运行 `./tools/Package-Release.ps1 -Destination ./release/StardewGallery-<版本>-Nexus.zip` 生成正式发布包并校验 SHA-256；按用户授权执行 Git 提交（署名 `Ayulog`）与仓库外历史快照归档。
+
+## 2026-12-17 · 2.14.0 电影演出兼容与本地安装
+
+- [x] 放映按钮在电影黑边上方绘制，左右共用可选的开场隐藏与悬停唤出。单幕回放沿用右侧控制。
+- [x] 恢复 Dialogue UI Unboxed 气泡和选项提示，修复预选后的回复误停。移除回放立绘对比，改用 GMCM 原版或美化两档。
+- [x] 完成中英文说明与 12 语言设置、两套检查、14 组运行时检查、四组演示档实机验证、打包、备份、安装和安装后复测。范围及限制见 [2.14.0 兼容验收](docs/RELEASE_2.14.0_ACCEPTANCE.md)。

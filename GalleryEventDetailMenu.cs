@@ -13,6 +13,8 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
 {
     private bool keyboardFocus;
     private Point lastMouse;
+    private const int DirectorComponentId = 1012;
+    private static Rectangle DirectorBounds => Bounds(GallerySpreadLayout.DetailDirectorBounds);
     private const int BackComponentId = 1000;
     private const int ReplayComponentId = 1001;
     private const int PhotosComponentId = 1002;
@@ -30,7 +32,7 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
             return new(line.Right - 200, line.Y + 1, 200, 30);
         }
     }
-    private bool HasInteractiveBgm() => !string.IsNullOrEmpty(bgmCueId) && context?.IsUnlocked is not null && context.IsStoryUnlocked(entry);
+    private bool HasInteractiveBgm() => entry.IsStory && !string.IsNullOrEmpty(bgmCueId) && context?.IsUnlocked is not null && context.IsStoryUnlocked(entry);
     private bool Playing => context.Jukebox?.Owns(Identity) == true;
 
     private const int FavoriteComponentId = 1006;
@@ -108,12 +110,12 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
         sourceStatus = source.Status;
         sourceParagraphs = source.Details.Where(text => !string.IsNullOrWhiteSpace(text)).ToArray();
         isParallelBranch = context.IsParallelBranch(entry);
-        bgmCueId = context.IsStoryUnlocked(entry) ? GalleryMusicNames.ExtractCueId(entry.Resolved) : null;
+        bgmCueId = entry.IsStory && context.IsStoryUnlocked(entry) ? GalleryMusicNames.ExtractCueId(entry.Resolved) : null;
         bgmSummary = EventMusicExtractor.FormatTrackTitle(bgmCueId, GalleryMusicNames.ResolveCueTitle, i18n.Get("event-detail.bgm-none"));
         if (context.ChronicleDate(entry.EventId) is { } date) chronicleStamp = context.FormatChronicleDate("chronicle.detail-stamp", date);
-        storyQuote = context.StoryQuote(entry);
+        storyQuote = entry.IsStory ? context.StoryQuote(entry) : null;
         forkOptions = [];
-        if (context.IsStoryUnlocked(entry))
+        if (entry.IsStory && context.IsStoryUnlocked(entry))
         {
             var inspector = new DialogueChoiceInspector(entry.Resolved, raw => Event.ParseCommands(raw),
                 cmd => ArgUtility.SplitBySpaceQuoteAware(cmd), key => SafeTranslationLoader.TryLoad(Game1.content, key));
@@ -135,7 +137,7 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
             .SelectMany(id =>
             {
                 StoryDependencyResult result = references[item].First(reference => reference.Id == id).Result;
-                IReadOnlyList<GalleryEvent> targets = result.Stories;
+                IReadOnlyList<GalleryEvent> targets = result.Stories.Where(story => story.IsStory).ToArray();
                 if (result.Prerequisite is { } prerequisite)
                 {
                     string prereqTitle = PrerequisitePresentation.Title(prerequisite, context);
@@ -215,14 +217,15 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
         }
         if (GalleryBookChrome.TryClickRibbonTab(x, y, state.OriginTab, context.Navigation, () => SaveState(), albumPage: true))
             return;
+        if (entry.IsStory && DirectorBounds.Contains(x, y)) { OpenDirector(); return; }
         if (backBounds.Contains(x, y))
         {
             Return();
             return;
         }
         if (HasInteractiveBgm() && JukeboxBounds.Contains(x, y)) { ToggleMusic(); return; }
-        if (FavoriteBounds.Contains(x, y)) { FocusComponent(FavoriteComponentId); ToggleFavorite(); return; }
-        if (RenameBounds.Contains(x, y)) { Rename(); return; }
+        if (entry.IsStory && FavoriteBounds.Contains(x, y)) { FocusComponent(FavoriteComponentId); ToggleFavorite(); return; }
+        if (entry.IsStory && RenameBounds.Contains(x, y)) { Rename(); return; }
         if (Bounds(GallerySpreadLayout.DetailSourceBounds).Contains(x, y)) { ToggleSource(); return; }
         if (HasForkSelector() && ForkRouteBounds.Contains(x, y))
         {
@@ -236,7 +239,7 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
             Replay();
             return;
         }
-        if (Bounds(GallerySpreadLayout.DetailThumbnailBounds).Contains(x, y))
+        if (entry.IsStory && Bounds(GallerySpreadLayout.DetailThumbnailBounds).Contains(x, y))
         {
             OpenPhotos();
             return;
@@ -350,6 +353,13 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
         base.receiveGamePadButton(button);
     }
 
+    private void OpenDirector()
+    {
+        if (!entry.IsStory || !context.DirectorEntry.Allowed) { Game1.playSound("cancel"); return; }
+        SaveState(DirectorComponentId);
+        context.Navigation.OpenDirector(state.CharacterName, entry.Resolved.Identity);
+    }
+
     private void ActivateFocused()
     {
         int focusedId = currentlySnappedComponent?.myID ?? -1;
@@ -365,6 +375,7 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
         {
             FollowItem(referenceLinks[reference].Item);
         }
+        else if (focusedId == DirectorComponentId) OpenDirector();
         else if (focusedId == JukeboxComponentId) ToggleMusic();
         else if (currentlySnappedComponent?.myID == SourceComponentId) ToggleSource();
         else if (currentlySnappedComponent?.myID == ForkRouteComponentId && HasForkSelector()) StepForkRoute(1);
@@ -378,6 +389,9 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
             Return();
     }
 
+    private int ActionRowFocus => entry.IsStory ? FavoriteComponentId : SourceComponentId;
+    private int AboveConditionsFocus => HasForkSelector() ? ForkRouteComponentId : ActionRowFocus;
+
     public override void applyMovementKey(int direction)
     {
         if (direction is < 0 or > 3)
@@ -389,7 +403,7 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
             if (direction == 3 && tab > 0) FocusComponent(GalleryBookChrome.RibbonTabBaseId + tab - 1);
             else if (direction == 1 && tab + 1 < GallerySpreadLayout.RibbonTabCount) FocusComponent(GalleryBookChrome.RibbonTabBaseId + tab + 1);
             else if (direction == 1) FocusComponent(BackComponentId);
-            else if (direction == 0) FocusComponent(FavoriteComponentId);
+            else if (direction == 0) FocusComponent(ActionRowFocus);
             return;
         }
 
@@ -407,7 +421,12 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
         }
         if (current == SourceComponentId)
         {
-            if (direction == 1) FocusComponent(PhotosComponentId);
+            if (!entry.IsStory && direction is 1 or 2)
+            {
+                if (referenceLinks.Count > 0) FocusReference(0);
+                else FocusComponent(BackComponentId);
+            }
+            else if (direction == 1) FocusComponent(PhotosComponentId);
             else if (direction == 3) FocusComponent(GalleryBookChrome.RibbonTabBaseId + (int)state.OriginTab);
             else if (direction == 2) FocusComponent(FavoriteComponentId);
             return;
@@ -450,17 +469,20 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
             return;
         }
 
-        if (current is BackComponentId or ReplayComponentId)
+        if (current is BackComponentId or DirectorComponentId or ReplayComponentId)
         {
             if (direction == 3)
-                FocusComponent(current == ReplayComponentId ? BackComponentId : GalleryBookChrome.RibbonTabBaseId + 2);
-            else if (direction == 1 && current == BackComponentId && CanReplay())
+                FocusComponent(current == ReplayComponentId ? DirectorComponentId
+                    : current == DirectorComponentId ? BackComponentId : GalleryBookChrome.RibbonTabBaseId + 2);
+            else if (direction == 1 && current == BackComponentId && entry.IsStory)
+                FocusComponent(DirectorComponentId);
+            else if (direction == 1 && current == DirectorComponentId && CanReplay())
                 FocusComponent(ReplayComponentId);
             else if (direction == 0)
             {
                 if (referenceLinks.Count > 0) FocusReference(referenceLinks.Count - 1);
                 else if (scroll > 0) ScrollBy(-ScrollStep);
-                else FocusComponent(HasForkSelector() ? ForkRouteComponentId : FavoriteComponentId);
+                else FocusComponent(AboveConditionsFocus);
             }
             else if (direction == 2 && scroll < MaxScroll)
                 ScrollBy(ScrollStep);
@@ -477,12 +499,12 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
             {
                 ScrollBy(target < 0 ? -MaxScroll : MaxScroll);
                 FocusComponent(target < 0
-                    ? (HasForkSelector() ? ForkRouteComponentId : FavoriteComponentId)
+                    ? AboveConditionsFocus
                     : CanReplay() ? ReplayComponentId : BackComponentId);
             }
             return;
         }
-        if (direction == 0 && scroll == 0) FocusComponent(HasForkSelector() ? ForkRouteComponentId : FavoriteComponentId);
+        if (direction == 0 && scroll == 0) FocusComponent(AboveConditionsFocus);
         else ScrollBy(direction == 0 ? -ScrollStep : ScrollStep);
     }
 
@@ -501,7 +523,7 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
         EnsureLayout();
         b.Draw(Game1.fadeToBlackRect, new Rectangle(0, 0, Game1.uiViewport.Width, Game1.uiViewport.Height), Color.Black * .45f);
         GalleryDrawing.BeginScaled(b, menuScale, drawOffsetX, drawOffsetY);
-        Texture2D? coverTex = photos.Cover(entry.Resolved.Identity);
+        Texture2D? coverTex = entry.IsStory ? photos.Cover(entry.Resolved.Identity) : null;
         bool unlockedForViewing = context.IsStoryUnlocked(entry);
         bool seen = Game1.player?.eventsSeen.Contains(entry.EventId) == true;
         string leadClue = context.CardPrimaryLead(entry, character?.Name);
@@ -536,13 +558,16 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
             DrawOtherEventInformation(b);
         DrawHeader(b);
 
-        bool photoHot = photoBounds.Contains(logicalMouseX, logicalMouseY) || Focused(PhotosComponentId);
-        Rectangle camBox = new(photoBounds.Right - 42, photoBounds.Bottom - 40, 36, 34);
-        b.Draw(Game1.fadeToBlackRect, camBox, Color.Black * 0.45f);
-        GalleryUiSkin.DrawHudIcon(b, UiHudIcon.Camera, new Rectangle(camBox.X + 2, camBox.Y + 1, 32, 32),
-            photoHot ? new Color(255, 244, 185) : Color.White);
-        if (Focused(PhotosComponentId))
-            GalleryUiSkin.DrawFocusCorners(b, GalleryDrawing.Inset(photoBounds, -4, -4), 12);
+        if (entry.IsStory)
+        {
+            bool photoHot = photoBounds.Contains(logicalMouseX, logicalMouseY) || Focused(PhotosComponentId);
+            Rectangle camBox = new(photoBounds.Right - 42, photoBounds.Bottom - 40, 36, 34);
+            b.Draw(Game1.fadeToBlackRect, camBox, Color.Black * 0.45f);
+            GalleryUiSkin.DrawHudIcon(b, UiHudIcon.Camera, new Rectangle(camBox.X + 2, camBox.Y + 1, 32, 32),
+                photoHot ? new Color(255, 244, 185) : Color.White);
+            if (Focused(PhotosComponentId))
+                GalleryUiSkin.DrawFocusCorners(b, GalleryDrawing.Inset(photoBounds, -4, -4), 12);
+        }
 
         BeginContentClip(b);
         if (state.SourceExpanded) DrawSourceDetails(b);
@@ -560,21 +585,30 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
         if (Focused(ReplayComponentId))
             GalleryUiSkin.DrawFocusCorners(b, GalleryDrawing.Inset(replayBounds, -4, -4), 12);
 
+        bool directorHot = DirectorBounds.Contains(logicalMouseX, logicalMouseY) || Focused(DirectorComponentId);
+        if (entry.IsStory)
+        {
+            GalleryDrawing.DrawButton(b, DirectorBounds, i18n.Get("director.from"), directorHot, context.DirectorEntry.Allowed);
+            if (directorHot && context.DirectorEntry.ReasonKey is { } reason) ribbonHover = i18n.Get(reason);
+        }
         bool backHot = backBounds.Contains(logicalMouseX, logicalMouseY) || Focused(BackComponentId);
         GalleryDrawing.DrawButton(b, backBounds, i18n.Get("nav.back"), backHot);
         if (Focused(BackComponentId))
             GalleryUiSkin.DrawFocusCorners(b, GalleryDrawing.Inset(backBounds, -4, -4), 12);
 
-        bool favorited = context.IsFavorite(entry.Resolved.Identity);
-        bool favHot = FavoriteBounds.Contains(logicalMouseX, logicalMouseY) || Focused(FavoriteComponentId);
-        DrawFavoriteWoodButton(b, FavoriteBounds, favorited, favHot);
-        if (Focused(FavoriteComponentId))
-            GalleryUiSkin.DrawFocusCorners(b, GalleryDrawing.Inset(FavoriteBounds, -4, -4), 10);
+        if (entry.IsStory)
+        {
+            bool favorited = context.IsFavorite(entry.Resolved.Identity);
+            bool favHot = FavoriteBounds.Contains(logicalMouseX, logicalMouseY) || Focused(FavoriteComponentId);
+            DrawFavoriteWoodButton(b, FavoriteBounds, favorited, favHot);
+            if (Focused(FavoriteComponentId))
+                GalleryUiSkin.DrawFocusCorners(b, GalleryDrawing.Inset(FavoriteBounds, -4, -4), 10);
 
-        bool renameHot = RenameBounds.Contains(logicalMouseX, logicalMouseY) || Focused(RenameComponentId);
-        GalleryDrawing.DrawButton(b, RenameBounds, i18n.Get("name.edit"), renameHot);
-        if (Focused(RenameComponentId))
-            GalleryUiSkin.DrawFocusCorners(b, GalleryDrawing.Inset(RenameBounds, -4, -4), 10);
+            bool renameHot = RenameBounds.Contains(logicalMouseX, logicalMouseY) || Focused(RenameComponentId);
+            GalleryDrawing.DrawButton(b, RenameBounds, i18n.Get("name.edit"), renameHot);
+            if (Focused(RenameComponentId))
+                GalleryUiSkin.DrawFocusCorners(b, GalleryDrawing.Inset(RenameBounds, -4, -4), 10);
+        }
 
         upperRightCloseButton?.draw(b);
         GalleryDrawing.EndScaled(b);
@@ -602,7 +636,7 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
         else if (ToScreen(Bounds(GallerySpreadLayout.DetailLocationBounds)).Contains(Game1.getMouseX(true), Game1.getMouseY(true)))
             GalleryDrawing.DrawHoverTextSafe(b, GalleryDrawing.ParseTextSafe(LocationAndMusicLine(), Game1.smallFont,
                 Math.Max(160, Math.Min(520, viewportWidth - 80))), Game1.smallFont);
-        else if (ToScreen(photoBounds).Contains(Game1.getMouseX(true), Game1.getMouseY(true)))
+        else if (entry.IsStory && ToScreen(photoBounds).Contains(Game1.getMouseX(true), Game1.getMouseY(true)))
             GalleryDrawing.DrawHoverTextSafe(b, i18n.Get("photo.title"), Game1.smallFont);
         drawMouse(b);
     }
@@ -1045,20 +1079,31 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
     private void BuildClickableComponents()
     {
         int previous = currentlySnappedComponent?.myID ?? (CanReplay() ? ReplayComponentId : BackComponentId);
-        allClickableComponents = [new ClickableComponent(ToScreen(backBounds), "back") { myID = BackComponentId, leftNeighborID = GalleryBookChrome.RibbonTabBaseId + 2, rightNeighborID = CanReplay() ? ReplayComponentId : -1 }];
+        allClickableComponents = [new ClickableComponent(ToScreen(backBounds), "back") { myID = BackComponentId, leftNeighborID = GalleryBookChrome.RibbonTabBaseId + 2, rightNeighborID = entry.IsStory ? DirectorComponentId : -1 }];
+        if (entry.IsStory)
+            allClickableComponents.Add(new ClickableComponent(ToScreen(DirectorBounds), "director") { myID = DirectorComponentId,
+                leftNeighborID = BackComponentId, rightNeighborID = CanReplay() ? ReplayComponentId : -1 });
         if (CanReplay())
-            allClickableComponents.Add(new ClickableComponent(ToScreen(replayBounds), "replay") { myID = ReplayComponentId, leftNeighborID = BackComponentId });
-        allClickableComponents.Add(new ClickableComponent(ToScreen(Bounds(GallerySpreadLayout.DetailThumbnailBounds)), "photos") { myID = PhotosComponentId, leftNeighborID = RenameComponentId });
-        allClickableComponents.Add(new ClickableComponent(ToScreen(FavoriteBounds), "favorite") { myID = FavoriteComponentId, upNeighborID = SourceComponentId, rightNeighborID = RenameComponentId });
-        allClickableComponents.Add(new ClickableComponent(ToScreen(RenameBounds), "rename") { myID = RenameComponentId, upNeighborID = SourceComponentId, leftNeighborID = FavoriteComponentId, rightNeighborID = PhotosComponentId });
-        allClickableComponents.Add(new ClickableComponent(ToScreen(Bounds(GallerySpreadLayout.DetailSourceBounds)), "source") { myID = SourceComponentId, downNeighborID = FavoriteComponentId, rightNeighborID = PhotosComponentId });
+            allClickableComponents.Add(new ClickableComponent(ToScreen(replayBounds), "replay") { myID = ReplayComponentId, leftNeighborID = DirectorComponentId });
+        if (entry.IsStory)
+        {
+            allClickableComponents.Add(new ClickableComponent(ToScreen(Bounds(GallerySpreadLayout.DetailThumbnailBounds)), "photos") { myID = PhotosComponentId, leftNeighborID = RenameComponentId });
+            allClickableComponents.Add(new ClickableComponent(ToScreen(FavoriteBounds), "favorite") { myID = FavoriteComponentId, upNeighborID = SourceComponentId, rightNeighborID = RenameComponentId });
+            allClickableComponents.Add(new ClickableComponent(ToScreen(RenameBounds), "rename") { myID = RenameComponentId, upNeighborID = SourceComponentId, leftNeighborID = FavoriteComponentId, rightNeighborID = PhotosComponentId });
+        }
+        allClickableComponents.Add(new ClickableComponent(ToScreen(Bounds(GallerySpreadLayout.DetailSourceBounds)), "source")
+        {
+            myID = SourceComponentId,
+            downNeighborID = entry.IsStory ? FavoriteComponentId : BackComponentId,
+            rightNeighborID = entry.IsStory ? PhotosComponentId : -1
+        });
         if (HasInteractiveBgm())
             allClickableComponents.Add(new ClickableComponent(ToScreen(JukeboxBounds), "jukebox")
             {
                 myID = JukeboxComponentId, downNeighborID = SourceComponentId, rightNeighborID = PhotosComponentId,
                 leftNeighborID = GalleryBookChrome.RibbonTabBaseId + (int)state.OriginTab
             });
-        GalleryBookChrome.AddRibbonTabComponents(allClickableComponents, ToScreen, BackComponentId, albumPage: true, upNeighborId: FavoriteComponentId);
+        GalleryBookChrome.AddRibbonTabComponents(allClickableComponents, ToScreen, BackComponentId, albumPage: true, upNeighborId: ActionRowFocus);
         if (HasForkSelector())
             allClickableComponents.Add(new ClickableComponent(ToScreen(ForkRouteBounds), "fork-route") { myID = ForkRouteComponentId, upNeighborID = FavoriteComponentId });
         for (int index = 0; index < referenceLinks.Count; index++)
@@ -1156,11 +1201,12 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
 
     private void OpenPhotos()
     {
+        if (!entry.IsStory) return;
         SaveState(PhotosComponentId);
         context.Navigation.OpenPhotos(entry.Resolved.Identity);
     }
 
-    private bool CanReplay() => context.ReplayAccess(entry).Allowed;
+    private bool CanReplay() => entry.IsStory && context.ReplayAccess(entry).Allowed;
 
     private void SaveState(int? focus = null)
     {
@@ -1193,11 +1239,16 @@ internal sealed class GalleryEventDetailMenu : IClickableMenu
         if (item.Target is { } target) FollowReference(target);
         else if (item.PrerequisiteId is { } id) { SaveState(); context.Navigation.OpenPrerequisite(id); }
     }
-    private void Rename() { SaveState(RenameComponentId); context.Navigation.Rename(entry.Resolved.Identity); }
+    private void Rename()
+    {
+        if (!entry.IsStory) return;
+        SaveState(RenameComponentId);
+        context.Navigation.Rename(entry.Resolved.Identity);
+    }
 
     private void ToggleFavorite()
     {
-        if (entry is null || context?.Favorites is not { } store)
+        if (!entry.IsStory || context.Favorites is not { } store)
             return;
         if (store.IsReadOnly || !store.Toggle(entry.Resolved.Identity))
         {

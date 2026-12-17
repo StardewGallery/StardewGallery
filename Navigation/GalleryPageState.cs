@@ -7,7 +7,7 @@ internal enum GalleryBookTab
     Moments = 2
 }
 
-internal enum GalleryPage { Home, Album, Query, Moments, Detail, Photos, Prerequisite, Rename, Filters }
+internal enum GalleryPage { Home, Album, Query, Moments, Detail, Photos, Prerequisite, Rename, Filters, Director }
 
 internal sealed class GalleryPageState(GalleryPage page)
 {
@@ -33,6 +33,24 @@ internal sealed class GalleryPageState(GalleryPage page)
     internal int FilterReturnFocus { get; set; }
     // Null means the editor has not loaded its initial value; empty is an intentional draft.
     internal string? RenameText { get; set; }
+    internal DirectorDraft? Director { get; set; }
+}
+
+internal enum DirectorPanel { Book, Library, Manage, Add, Save, SaveAs, Settings, Version, Extra, Questions, Answers, Delete, Discard }
+internal sealed class DirectorDraft
+{
+    internal DirectorScript? Script { get; set; }
+    internal EventIdentity? Start { get; init; }
+    internal int Selected { get; set; }
+    internal bool Dirty { get; set; }
+    internal bool AllQuestions { get; set; }
+    internal int Question { get; set; }
+    internal DirectorPanel Panel { get; set; }
+    internal DirectorScript? Pending { get; set; }
+    internal Guid? PromptAct { get; set; }
+    internal string? PromptKey { get; set; }
+    internal int Offset { get; set; }
+    internal int ReturnFocus { get; set; }
 }
 
 internal sealed class GalleryPageHistory
@@ -100,5 +118,32 @@ internal sealed class GalleryPageHistory
         if (pages.Count == 0) return false;
         pages.RemoveAt(pages.Count - 1);
         return pages.Count > 0;
+    }
+}
+
+/// <summary>Navigate by visible rectangle edges, preferring aligned controls across uneven columns.</summary>
+internal static class DirectorFocus
+{
+    internal static int? Next(IEnumerable<(int Id, int X, int Y, int Width, int Height)> controls, int id, int direction)
+    {
+        var items = controls.ToArray();
+        var from = items.FirstOrDefault(c => c.Id == id);
+        int? next = null;
+        double best = double.PositiveInfinity;
+        foreach (var to in items)
+        {
+            if (to.Id == id) continue;
+            int dx = to.X + to.Width / 2 - from.X - from.Width / 2;
+            int dy = to.Y + to.Height / 2 - from.Y - from.Height / 2;
+            int along = direction switch { 0 => -dy, 1 => dx, 2 => dy, _ => -dx };
+            int across = direction is 0 or 2 ? Math.Abs(dx) : Math.Abs(dy);
+            int overlap = direction is 0 or 2 ? (to.Width + from.Width) / 2 : (to.Height + from.Height) / 2;
+            if (along <= 0 || across >= overlap && across > along * 2) continue;
+            double cost = along + across * .32 + Math.Max(0, across - overlap) * 4;
+            if (cost >= best) continue;
+            best = cost;
+            next = to.Id;
+        }
+        return next;
     }
 }

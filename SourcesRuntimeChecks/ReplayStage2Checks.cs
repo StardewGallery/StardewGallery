@@ -41,17 +41,19 @@ internal static class ReplayStage2Checks
     private static int eventUpdatesObserved;
     private static int dialogueUpdatesObserved;
     private static int dialogueInputsObserved;
+    private static int menuDrawsObserved;
+    internal static Action? ObserveMenu;
     private static bool? skippableInsideDraw;
     private static int assertions;
     private static int failures;
 
-    internal static void Run(Assembly mod, string gameDirectory)
+    internal static void Run(Assembly mod, string gameDirectory, bool directorOnly = false)
     {
         assertions = failures = 0;
         const string modId = "StardewGallery.Stage2RuntimeChecks";
         var fixture = new Harmony(modId + ".Fixture");
         var protection = new Harmony(modId + ".ReplayProtection");
-        var speedHarmony = new Harmony(modId);
+        var speedHarmony = new Harmony(modId + ".ReplaySpeed");
         LocalizedContentManager? previousContent = Game1.content;
 
         try
@@ -81,6 +83,9 @@ internal static class ReplayStage2Checks
                 prefix: new HarmonyMethod(typeof(ReplayStage2Checks), nameof(ObserveDialogueInput)) { priority = Priority.Last });
             fixture.Patch(AccessTools.Method(typeof(Event), nameof(Event.drawAfterMap), [typeof(SpriteBatch)]),
                 prefix: new HarmonyMethod(typeof(ReplayStage2Checks), nameof(ObserveEventDraw)) { priority = Priority.Last });
+
+            fixture.Patch(AccessTools.Method(typeof(Game1), nameof(Game1.DrawMenu), [typeof(GameTime), typeof(RenderTarget2D)]),
+                prefix: new HarmonyMethod(typeof(ReplayStage2Checks), nameof(ObserveMenuDraw)) { priority = Priority.Last });
 
             // Headless Game1 & Farmer setup with a real virtual LocalizedContentManager override (no generic Harmony patches).
             Game1.game1 = (Game1)FormatterServices.GetUninitializedObject(typeof(Game1));
@@ -120,6 +125,20 @@ internal static class ReplayStage2Checks
             guardType.GetMethod("Apply", Flags)!.Invoke(null, [helper, monitor, coordinator]);
             speedType.GetMethod("Apply", Flags)!.Invoke(null, [helper, coordinator]);
 
+            var draw = AccessTools.Method(typeof(DialogueBox), nameof(DialogueBox.draw), [typeof(SpriteBatch)]);
+            var patches = Harmony.GetPatchInfo(draw);
+            Check(patches == null || !patches.Prefixes.Any(p => p.owner == speedHarmony.Id && p.PatchMethod.ReturnType == typeof(bool))
+                && !patches.Transpilers.Any(p => p.owner == speedHarmony.Id), "Gallery doesn't replace DialogueBox.draw (Unboxed conflict audit)");
+            if (directorOnly)
+            {
+                // The isolated maps have no weather context or light renderer. Retain real furniture
+                // collections, instances and IsOn flags without initializing weather-driven lights.
+                foreach (string method in new[] { "OnAdded", "setFireplace" })
+                    fixture.Patch(AccessTools.Method(typeof(StardewValley.Objects.Furniture), method),
+                        prefix: new HarmonyMethod(typeof(ReplayStage2Checks), nameof(SkipVoid)));
+                DirectorRuntimeChecks.Run(mod, gameDirectory, coordinator, () => dialogueInputsObserved);
+                return;
+            }
             CheckSafeTranslationLoaderAgainstNative(mod);
             CheckQuestionMaskAndSnapshotRestore(mod, coordinator, coordinatorType, snapshotType, farmer);
             CheckForkRouteInterception(mod, coordinator, coordinatorType, farmer, town);
@@ -448,9 +467,14 @@ internal static class ReplayStage2Checks
         Check(dialogueUpdatesObserved == 0, "Scenic pause freezes DialogueBox.update");
         Check(dialogueInputsObserved == 0, "Scenic pause blocks DialogueBox left-click, right-click, and key-press input");
 
-        Type speedType = coordinatorType.Assembly.GetType("StardewGallery.ReplaySpeedPatches", true)!;
-        bool shouldDrawDialogue = (bool)speedType.GetMethod("BeforeDialogueDraw", Flags)!.Invoke(null, null)!;
-        Check(!shouldDrawDialogue, "Scenic pause hides DialogueBox.draw");
+        var menuField = AccessTools.Field(typeof(Game1), "_activeClickableMenu");
+        menuField.SetValue(null, dialogue);
+        menuDrawsObserved = 0;
+        Game1.game1.DrawMenu(gameTime, null!);
+        Check(menuDrawsObserved == 0, "Scenic pause skips the active dialogue through the real Game1.DrawMenu patch");
+        menuField.SetValue(null, null);
+        Game1.game1.DrawMenu(gameTime, null!);
+        Check(menuDrawsObserved == 1, "Other menu passes are allowed even during scenic pause");
 
         // 3. Event.drawAfterMap temporarily hides skippable and restores it immediately!
         ownedEvent.skippable = true;
@@ -489,6 +513,13 @@ internal static class ReplayStage2Checks
         object modEntry = Activator.CreateInstance(modEntryType, Flags, null, null, null)!;
         typeof(Mod).GetProperty("Helper", Flags)!.SetValue(modEntry, entryHelper);
         object modConfig = modEntryType.GetProperty("Config", Flags)!.GetValue(modEntry)!;
+        var mode = configType.GetProperty("ReplayPortraitMode", Flags)!;
+        Check((string)mode.GetValue(modConfig)! == "Modded" && !(bool)configType.GetProperty("HideReplayControlsOnStart", Flags)!.GetValue(modConfig)!
+            && configType.GetProperty("PortraitCompareKeys", Flags) == null, "Existing configurations use Modded and normal HUD without a V binding");
+        mode.SetValue(modConfig, "vanilla");
+        Check((string)mode.GetValue(modConfig)! == "Vanilla", "GMCM can select original portraits");
+        mode.SetValue(modConfig, "Split");
+        Check((string)mode.GetValue(modConfig)! == "Modded", "Obsolete portrait modes fall back to Modded");
         configType.GetProperty("ScreenshotKeys", Flags)!.SetValue(modConfig, new KeybindList());
         configType.GetProperty("PauseSceneKeys", Flags)!.SetValue(modConfig, new KeybindList());
         object realService = Activator.CreateInstance(
@@ -539,8 +570,11 @@ internal static class ReplayStage2Checks
         ownedEvent.Update(town, gameTime);
         dialogue.update(gameTime);
         dialogue.receiveLeftClick(0, 0, true);
+        menuField.SetValue(null, dialogue);
+        Game1.game1.DrawMenu(gameTime, null!);
+        menuField.SetValue(null, null);
         Check(eventUpdatesObserved == 1 && dialogueUpdatesObserved == 1 && dialogueInputsObserved == 1
-            && (bool)speedType.GetMethod("BeforeDialogueDraw", Flags)!.Invoke(null, null)!,
+            && menuDrawsObserved == 2,
             "Resuming immediately restores Event.Update, DialogueBox.update, DialogueBox input, and DialogueBox.draw");
 
         coordinatorType.GetMethod("ToggleScenePause", Flags)!.Invoke(coordinator, null);
@@ -608,6 +642,13 @@ internal static class ReplayStage2Checks
     private static bool ObserveDialogueUpdate()
     {
         dialogueUpdatesObserved++;
+        return false;
+    }
+
+    private static bool ObserveMenuDraw()
+    {
+        menuDrawsObserved++;
+        ObserveMenu?.Invoke();
         return false;
     }
 

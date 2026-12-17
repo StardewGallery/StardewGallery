@@ -1,5 +1,27 @@
 # Changelog / 更新日志
 
+## 2.14.0 · 本地版 / Local build · 未公开发布 / Unreleased
+
+- **电影黑边与控制栏**　修复 Cinematic Events 遮住导演按钮的问题。新增“开场隐藏剧场控制栏”，默认关闭。开启后每幕开场隐藏，鼠标移入任一组时同时显示，移开后延时淡出。单幕回放沿用右侧按钮，快捷键在隐藏时仍可用。
+- **气泡与立绘**　移除会让 Dialogue UI Unboxed 停用气泡的对话绘制补丁。自动影院只确认已显示且可见的选项。回放中的 `V`、立绘按钮和分屏已移除。GMCM 可选“美化”（默认）或“原版”，只影响回放 NPC 的对话立绘。
+- **Letterbox and controls**　Fixed Cinematic Events covering Director controls. An optional setting hides controls at the start of each scene. Hover over either bar to reveal both. They fade after you move away. Single replays keep the right bar. Shortcuts work while hidden.
+- **Dialogue and portraits**　Removed the draw patch that disabled Dialogue UI Unboxed bubbles. Cinema only submits choices shown on screen. GMCM now offers Modded (default) and Vanilla portraits for NPC dialogue in replays. The `V` shortcut, comparison button and split view have been removed.
+
+- **扫描诊断**　修复含剧情分支时 `catalog-latest.json` 导出失败的问题。同名分支按地点和翻译标记分别记录。写入失败时保留上一份完整报告，扫描和来源查询只在写入成功后提示文件路径。
+- **Scan diagnostics**　Fixed `catalog-latest.json` export for stories with branches. Same-key branches retain their locations and translation flags. Failed writes preserve the previous report, and scan and source queries announce the file only after a successful write.
+
+- **导演模式**　单人开启“一键解锁全部”后，从首页、相册或详情页进入双页手账。支持跟随回答的角色连播、全部路线、跨角色自由片单、单幕版本、预选回答、自动影院和多套命名剧本。普通剧情可在导演模式中独立编排。
+- **连播保护**　全场共用一份快照和备份，放映前后核验存档与备份文件。幕间恢复玩家及演出环境，上一幕和重演还原相应的选择记录。扩展指令或婚后条件不足会提示风险。新增 12 种语言文本与 `--director` 隔离检查。
+- **Director mode**　Enable Unlock All in single player to open the new journal from home, a character album or a story detail. Follow live choices, play all routes, mix heart and ordinary stories, select performances, preset answers and save multiple scripts. Cinema can turn pages and answer matched questions.
+- **Playback protection**　The show uses one snapshot and one backup, with file verification before and after playback. Interludes restore player and scene state. Previous and Repeat rewind the session’s choices. Marriage, home and third-party effects carry warnings. Includes 12 locales and isolated `--director` checks.
+
+- **回放安全**　在动态矿层中暂停启动回放。状态恢复失败时，仅在身份、文件清单及 SHA-256 校验全部一致时重载正式存档。否则保留备份并返回标题，保存保护持续到读档完成或回到标题。
+- **玩家数据**　文件暂时不可读时，编年史和分支记录延后重试，剧照索引暂停写入。先检查 JSON 版本，保护新版文件和备份目录不可读时的收藏。恢复剧照索引时排除已归档照片，失效封面恢复默认。写入失败时清理本次临时索引。
+- **偶遇与回放**　时间条件按共同可行时段计算。后台控制事件仅可在故事索引中查看。回放按目标地点的实际降雨状态处理 `sunny` 和 `rainy`，满足要求的雪天、风天或自定义天气保持原状。
+- **Replay safety.** Leave dynamic mine floors before starting a replay. After a failed restore, the gallery reloads the original save only if its identity, file list and SHA-256 hashes match the backup. Otherwise it keeps the backup and returns to the title screen. Saving stays blocked until loading finishes or the title screen takes over.
+- **Player data.** The chronicle and explored choices retry temporary file errors. Photo writes pause when the index is inaccessible. Version checks protect newer JSON formats, and inaccessible backups leave favorites read-only. Index recovery excludes archived photos and clears invalid covers. A failed photo write cleans up its own temporary index.
+- **Clues and replay scenes.** Encounter badges require a shared time window. Controller events are read-only in the Story Index. Replays use actual rain at the destination for `sunny` and `rainy`, preserving matching snow, wind and custom weather.
+
 ## 2.13.1 - 2026-12-10 - Audit Fixes & Verification Hardening / 审计修复与验证加固
 
 - **回放恢复安全与纯只读条件探针 / Replay Restore Safety & Read-Only Variant Probing**：修复异常退出或启动失败时若回放事件仍挂在地点上恢复流程可能提前解除存档保护的问题，进入恢复即在保护生效期间主动退出并清理残留事件，恢复门禁严格等待无活动及残留事件（超时仍升级回滚）。同 ID 剧情变体筛选彻底移除对原生 `location.checkEventPrecondition` 的调用，全面改为纯只读条件求值（含白名单内只读 GSQ），避免第三方覆写条件委托在浏览画廊时被执行。 / Hardened replay restoration so an attached replay event is proactively exited under active protection, other-map residue is detached, and restoration never finishes or disarms save guards while any event remains active or attached. Replaced `location.checkEventPrecondition` during same-ID variant selection with the pure read-only condition evaluator (including whitelisted read-only GSQ) so third-party precondition overrides can never execute while browsing the gallery.

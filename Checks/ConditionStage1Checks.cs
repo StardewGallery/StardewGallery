@@ -285,6 +285,28 @@ internal static class ConditionStage1Checks
             currentTime: 900, currentWeather: "Sun", currentSeason: "summer", eventLocation: "Town");
         Check(intersected is { Weather: "Storm", Time: 1700, Warning: null }, "legacy + GSQ weather/time intersection");
 
+        ReplaySceneEnvironment Weather(string key, string current) =>
+            ReplaySceneEnvironmentResolver.Resolve(parser.ParseRawKey("99/" + key).Conditions, 900, current, eventLocation: "Town");
+        Check(Weather("w sunny", "Snow").Weather == "Snow" && Weather("w sunny", "Wind").Weather == "Wind",
+            "Legacy sunny means no rain and keeps snow and wind");
+        Check(Weather("w sunny/G WEATHER Target Wind", "Snow") is { Weather: "Wind", Warning: null }
+            && Weather("w Sun", "Snow").Weather == "Sun" && Weather("w rainy/w Rain", "Storm").Weather == "Rain",
+            "Exact IDs still narrow broad rain predicates");
+        Check(Weather("w rainy/G WEATHER Here Snow", "Storm") is { Weather: null, Warning: not null }
+            && Weather("w sunny/w rainy", "Sun") is { Weather: null, Warning: not null },
+            "Conflicting weather requirements leave the scene unchanged");
+        ReplaySceneEnvironment LocalWeather(string key, string id, bool rain) =>
+            ReplaySceneEnvironmentResolver.Resolve(parser.ParseRawKey("99/" + key).Conditions, 900, id, currentIsRaining: rain);
+        Check(LocalWeather("w sunny", "Mod.Fog", false) is { Weather: "Mod.Fog", KeepWeather: true, Warning: null }
+            && LocalWeather("w rainy", "Mod.Hail", true) is { Weather: "Mod.Hail", KeepWeather: true, Warning: null }
+            && LocalWeather("w sunny", "Storm", false) is { Weather: "Storm", KeepWeather: true }
+            && LocalWeather("w sunny", "Wind", true) is { Weather: "Sun", KeepWeather: false },
+            "Actual rain at the target wins over the weather ID and matching custom flags are never synthesized");
+        Check(LocalWeather("w sunny/G WEATHER Here Sun", "Mod.Fog", false) is { Weather: "Sun", KeepWeather: false }
+            && LocalWeather("w sunny/G WEATHER Here Mod.Fog Wind", "Mod.Fog", false) is { Weather: "Mod.Fog", KeepWeather: true }
+            && LocalWeather("w sunny/G WEATHER Here Mod.Fog Wind", "Sun", false).Weather == "Wind",
+            "A supported alternative can be used without manufacturing a custom weather");
+
         ReplaySceneEnvironment conflict = ReplaySceneEnvironmentResolver.Resolve(
             parser.ParseRawKey("14/Season spring/G SEASON winter/G WEATHER Here CustomModWeather").Conditions,
             currentTime: 900, currentWeather: "Sun", currentSeason: "summer", eventLocation: "Town");

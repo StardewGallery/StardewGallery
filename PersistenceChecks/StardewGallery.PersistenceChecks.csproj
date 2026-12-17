@@ -15,6 +15,13 @@
     <Compile Include="ScenicPinChecks.cs" />
     <Compile Include="ExploredBranchChecks.cs" />
     <Compile Include="Program.cs" />
+    <Compile Include="DirectorStoreChecks.cs" />
+    <Compile Include="../Replay/Director/DirectorScript.cs" />
+    <Compile Include="../Persistence/DirectorScriptStore.cs" />
+    <Compile Include="ReplayBackupChecks.cs" />
+    <Compile Include="StorageRecoveryChecks.cs" />
+    <Compile Include="../Persistence/FavoriteEventStore.cs" Link="Persistence/FavoriteEventStore.cs" />
+    <Compile Include="../Replay/ReplaySaveBackup.cs" Link="Replay/ReplaySaveBackup.cs" />
     <Compile Include="EventPhotoChecks.cs" />
     <Compile Include="StoryChronicleChecks.cs" />
     <Compile Include="EventNameChecks.cs" />
@@ -24,6 +31,7 @@
     <Compile Include="..\Screenshots\ManagedPngEncoder.cs" Link="Screenshots\ManagedPngEncoder.cs" />
     <Compile Include="..\Screenshots\PhotoImageLayout.cs" Link="Screenshots\PhotoImageLayout.cs" />
     <Compile Include="..\Persistence\IStorageFileSystem.cs" Link="Persistence\IStorageFileSystem.cs" />
+    <Compile Include="..\Persistence\StorageDocument.cs" Link="Persistence\StorageDocument.cs" />
     <Compile Include="..\Domain\WeddingMemento.cs" Link="Domain\WeddingMemento.cs" />
     <Compile Include="..\Domain\EventIdentity.cs" Link="Domain\EventIdentity.cs" />
     <Compile Include="..\Domain\EventHashes.cs" Link="Domain\EventHashes.cs" />

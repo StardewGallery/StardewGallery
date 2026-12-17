@@ -4,6 +4,8 @@ internal interface IGalleryNavigation
 {
     void SwitchTab(GalleryBookTab tab);
     void OpenMoments();
+    void OpenDirector(string? character = null, EventIdentity? start = null);
+    void StartDirector(DirectorScript script);
     void OpenCharacter(string name);
     void OpenQuery(string query = "");
     void OpenQueryFiltered(QueryFilter filter, string query = "");

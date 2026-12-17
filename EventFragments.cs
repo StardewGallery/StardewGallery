@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 namespace StardewGallery;
 
 internal readonly record struct EventFragmentTarget(string NormalizedLocation, string Key, bool IsTranslation)
@@ -14,12 +17,29 @@ internal sealed record EventFragments(
     IReadOnlyList<string> MissingKeys,
     IReadOnlyList<EventBranchReference>? Branches = null,
     IReadOnlyDictionary<string, string>? ScriptsByKey = null,
+    [property: JsonConverter(typeof(ResolvedTargetsJsonConverter))]
     IReadOnlyDictionary<EventFragmentTarget, string>? ResolvedTargets = null,
     IReadOnlySet<EventFragmentTarget>? MissingTargets = null
 )
 {
     /// <summary>fork/switchEvent keys read from event assets (translation forks excluded), in visiting order.</summary>
     internal IReadOnlyList<EventBranchReference> BranchKeys => Branches ?? [];
+}
+
+/// <summary>Write the diagnostic index as rows so equal branch keys in different locations remain distinct.</summary>
+internal sealed class ResolvedTargetsJsonConverter : JsonConverter<IReadOnlyDictionary<EventFragmentTarget, string>>
+{
+    public override void Write(Utf8JsonWriter writer, IReadOnlyDictionary<EventFragmentTarget, string> targets, JsonSerializerOptions options)
+        => JsonSerializer.Serialize(writer, targets.Select(pair => new
+        {
+            pair.Key.NormalizedLocation,
+            pair.Key.Key,
+            pair.Key.IsTranslation,
+            Script = pair.Value
+        }), options);
+
+    public override IReadOnlyDictionary<EventFragmentTarget, string> Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+        => throw new NotSupportedException("Catalog diagnostics are write-only.");
 }
 
 /// <summary>A branch sub-script key. <paramref name="OtherLocation"/> is null for the root event's own location.</summary>

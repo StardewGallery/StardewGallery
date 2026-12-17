@@ -32,7 +32,7 @@ internal static class ReplayWeatherChecks
             object weatherMap = world.GetType().GetField("locationWeather", Members)!.GetValue(world)!;
             weatherMap.GetType().GetProperty("Item")!.SetValue(weatherMap, Activator.CreateInstance(game.GetType("StardewValley.Network.LocationWeather", true)!), ["Default"]);
             object weather = world.GetType().GetMethod("GetWeatherForLocation")!.Invoke(world, ["Default"])!;
-            foreach (string original in new[] { "Sun", "GreenRain" })
+            foreach (string original in new[] { "Sun", "Snow", "Wind", "Storm", "GreenRain" })
             foreach (string target in new[] { "Sun", "Rain", "Storm", "Snow", "Wind", "GreenRain" })
             {
                 object before = weatherFor.Invoke(null, [original])!;
@@ -48,8 +48,42 @@ internal static class ReplayWeatherChecks
                 scopeType.GetMethod("Restore", Members)!.Invoke(scope, null);
                 CheckState(before, "Repeated restore remains stable");
             }
+            CheckPreservedWeather();
             CheckSeason();
             Console.WriteLine($"Replay environment checks passed ({checks} assertions: weather and season). No game launch or save access.");
+
+            void CheckPreservedWeather()
+            {
+                Type locationType = game.GetType("StardewValley.GameLocation", true)!;
+                object location = Activator.CreateInstance(locationType)!;
+                // A headless location has no map data to resolve its weather context from.
+                harmony.Patch(locationType.GetMethod("GetLocationContextId", Members, null, Type.EmptyTypes, null)!,
+                    prefix: new HarmonyMethod(typeof(ReplayWeatherChecks), nameof(DefaultContext)));
+                Type conditionType = mod.GetType("StardewGallery.WeatherCondition", true)!;
+                Type kindType = mod.GetType("StardewGallery.WeatherKind", true)!;
+                Type sourceType = mod.GetType("StardewGallery.ConditionSource", true)!;
+                MethodInfo resolve = mod.GetType("StardewGallery.ReplaySceneEnvironmentResolver", true)!.GetMethod("Resolve", Members)!;
+                foreach (var (id, rain) in new[] { ("Snow", false), ("Wind", false), ("Storm", true), ("GreenRain", true), ("Mod.Hail", true) })
+                {
+                    object before = id == "Mod.Hail"
+                        ? Activator.CreateInstance(snapshotType, Members, null, [id, true, true, false, true, false], null)!
+                        : weatherFor.Invoke(null, [id])!;
+                    setWeather.Invoke(before, [weather]);
+                    sync.Invoke(null, ["Default", before]);
+                    string predicate = rain ? "rainy" : "sunny";
+                    object condition = Activator.CreateInstance(conditionType, Members, null,
+                        [Enum.Parse(kindType, rain ? "Rainy" : "Sunny"), predicate, Enum.Parse(sourceType, "LegacyEventPrecondition"), "w " + predicate, false], null)!;
+                    Array conditions = Array.CreateInstance(conditionType, 1);
+                    conditions.SetValue(condition, 0);
+                    object scene = resolve.Invoke(null, [conditions, 900, id, "winter", "Town", rain])!;
+                    object scope = scopeType.GetMethod("Apply", Members)!.Invoke(null, [location, scene, null])!;
+                    Assert(Equals(scopeType.GetField("weatherChanged", Members)!.GetValue(scope), false),
+                        $"Matching {predicate} leaves {id} untouched");
+                    CheckState(before, $"All flags retained for {id}");
+                    scopeType.GetMethod("Restore", Members)!.Invoke(scope, null);
+                    CheckState(before, $"All flags still match after {id} replay");
+                }
+            }
 
             void CheckSeason()
             {
@@ -113,6 +147,7 @@ internal static class ReplayWeatherChecks
             root.SetValue(null, oldRoot);
         }
     }
+    private static bool DefaultContext(ref string __result) { __result = "Default"; return false; }
     private static bool SkipRendering() => false;
     private static void CountGlobalSeasonChange() => globalSeasonChanges++;
     private static bool CountTileSheets() { tileSheetRefreshes++; return false; }

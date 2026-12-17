@@ -145,7 +145,7 @@ internal sealed class GalleryPrerequisiteMenu : IClickableMenu
                 AddConditionRow(condition);
         }
 
-        foreach (GalleryEvent story in entry.Dependents)
+        foreach (GalleryEvent story in entry.Dependents.Where(story => story.IsStory))
         {
             GalleryEvent captured = story;
             string storyTitle = context.CardTitle(captured);
@@ -194,7 +194,7 @@ internal sealed class GalleryPrerequisiteMenu : IClickableMenu
                         context.Navigation.OpenPrerequisite(targetId);
                     }));
             }
-            foreach (GalleryEvent story in dependency.Stories)
+            foreach (GalleryEvent story in dependency.Stories.Where(story => story.IsStory))
             {
                 GalleryEvent captured = story;
                 string storyLabel = $"{context.CardTitle(captured)} (ID {targetId}) · {context.Locations.Get(captured.LocationName)}";

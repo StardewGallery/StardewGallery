@@ -56,11 +56,18 @@ internal sealed class PhysicalStorageFileSystem : IStorageFileSystem
     public void DeleteFile(string path)
         => File.Delete(path);
 
+    // Directory.Exists also returns false for access errors. Only a missing directory is an empty list.
     public IEnumerable<string> EnumerateFiles(string directory, string searchPattern)
-        => Directory.Exists(directory) ? Directory.EnumerateFiles(directory, searchPattern) : [];
+    {
+        try { return Directory.GetFiles(directory, searchPattern); }
+        catch (DirectoryNotFoundException) { return []; }
+    }
 
     public IEnumerable<string> EnumerateDirectories(string directory)
-        => Directory.Exists(directory) ? Directory.EnumerateDirectories(directory) : [];
+    {
+        try { return Directory.GetDirectories(directory); }
+        catch (DirectoryNotFoundException) { return []; }
+    }
 }
 
 /// <summary>

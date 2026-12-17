@@ -10,6 +10,8 @@ namespace StardewGallery;
 
 internal sealed class GalleryCharacterMenu : IClickableMenu
 {
+    private const int DirectorComponentId = 1012;
+    private static Rectangle DirectorBounds => Bounds(GallerySpreadLayout.AlbumDirectorBounds);
     private const int BackComponentId = 1000;
     private const int CardComponentBase = 2000;
     private const int PageSize = GallerySpreadLayout.EventColumns * GallerySpreadLayout.EventVisibleRows;
@@ -84,7 +86,7 @@ internal sealed class GalleryCharacterMenu : IClickableMenu
             ? GalleryPagination.PageForIndex(focusIndex, items.Count, PageSize)
             : GalleryPagination.ClampPage(state.Scroll, items.Count, PageSize);
 
-        preferredComponentId = state.Focus is BackComponentId or GalleryBookChrome.PrevPageComponentId or GalleryBookChrome.NextPageComponentId
+        preferredComponentId = state.Focus is BackComponentId or DirectorComponentId or GalleryBookChrome.PrevPageComponentId or GalleryBookChrome.NextPageComponentId
             || state.Focus >= GalleryBookChrome.RibbonTabBaseId && state.Focus < GalleryBookChrome.RibbonTabBaseId + GallerySpreadLayout.RibbonTabCount
             ? state.Focus
             : items.Count > 0
@@ -166,6 +168,7 @@ internal sealed class GalleryCharacterMenu : IClickableMenu
         }
         if (GalleryBookChrome.TryClickRibbonTab(x, y, GalleryBookTab.Villagers, context.Navigation, () => SaveState(), albumPage: true))
             return;
+        if (DirectorBounds.Contains(x, y)) { ActivateComponent(DirectorComponentId); return; }
         if (backBounds.Contains(x, y))
         {
             Return();
@@ -251,6 +254,13 @@ internal sealed class GalleryCharacterMenu : IClickableMenu
 
     private bool ActivateComponent(int id)
     {
+        if (id == DirectorComponentId)
+        {
+            if (!context.DirectorEntry.Allowed) { Game1.playSound("cancel"); return true; }
+            SaveState(id);
+            context.Navigation.OpenDirector(character.Name);
+            return true;
+        }
         if (id == BackComponentId)
         {
             Return();
@@ -303,9 +313,9 @@ internal sealed class GalleryCharacterMenu : IClickableMenu
             return;
         }
 
-        if (id is BackComponentId or GalleryBookChrome.PrevPageComponentId or GalleryBookChrome.NextPageComponentId)
+        if (id is BackComponentId or DirectorComponentId or GalleryBookChrome.PrevPageComponentId or GalleryBookChrome.NextPageComponentId)
         {
-            int[] footer = [BackComponentId, GalleryBookChrome.PrevPageComponentId, GalleryBookChrome.NextPageComponentId];
+            int[] footer = [BackComponentId, DirectorComponentId, GalleryBookChrome.PrevPageComponentId, GalleryBookChrome.NextPageComponentId];
             int idx = Array.IndexOf(footer, id);
             if (direction == 3)
             {
@@ -471,6 +481,9 @@ internal sealed class GalleryCharacterMenu : IClickableMenu
             }
         }
 
+        bool directorHot = DirectorBounds.Contains(mouseX, mouseY) || showFocus && focusedId == DirectorComponentId;
+        GalleryDrawing.DrawButton(b, DirectorBounds, i18n.Get("director.album"), directorHot, context.DirectorEntry.Allowed);
+        if (directorHot && context.DirectorEntry.ReasonKey is { } reason) hoverTooltip = i18n.Get(reason);
         bool backHot = backBounds.Contains(mouseX, mouseY) || showFocus && focusedId == BackComponentId;
         GalleryDrawing.DrawButton(b, backBounds, i18n.Get("nav.back"), backHot);
 
@@ -613,6 +626,7 @@ internal sealed class GalleryCharacterMenu : IClickableMenu
         int visible = GalleryPagination.VisibleCount(currentPage, items.Count, PageSize);
 
         allClickableComponents = [new ClickableComponent(ToScreen(backBounds), "back") { myID = BackComponentId }];
+        allClickableComponents.Add(new ClickableComponent(ToScreen(DirectorBounds), "director") { myID = DirectorComponentId });
         GalleryBookChrome.AddRibbonTabComponents(allClickableComponents, ToScreen, BackComponentId, albumPage: true,
             upNeighborId: visible > 0 ? new EventCardFocus(first, EventCardAction.Details).GetComponentId(CardComponentBase) : BackComponentId);
 
