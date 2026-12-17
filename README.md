@@ -4,13 +4,13 @@
 
 *宣传插画由 AI 生成 / Promotional artwork generated with AI*
 
-> **本地版 2.14.0** · 导演模式、电影黑边与气泡兼容、回放保护。[版本说明](docs/RELEASE_2.14.0_NOTES.md)
+> **最新版本 2.14.0** · 导演模式、电影黑边与气泡兼容、回放保护。[版本说明](docs/RELEASE_2.14.0_NOTES.md)
 >
-> **Local build 2.14.0** · Director mode, letterbox and dialogue compatibility, and replay safeguards. [Build notes](docs/RELEASE_2.14.0_NOTES.md)
+> **Latest release 2.14.0** · Director mode, letterbox and dialogue compatibility, and replay safeguards. [Release notes](docs/RELEASE_2.14.0_NOTES.md)
 
 Copyright (C) 2026 Ayulog. Licensed under the GNU General Public License v3.0.
 
-[中文说明](#中文) · [English](#english) · [公开版下载 / Public release 2.13.1](https://github.com/StardewGallery/StardewGallery/releases/tag/v2.13.1) · [更新日志 / Changelog](CHANGELOG.md)
+[中文说明](#中文) · [English](#english) · [下载 / Download 2.14.0](https://github.com/StardewGallery/StardewGallery/releases/tag/v2.14.0) · [更新日志 / Changelog](CHANGELOG.md)
 
 ---
 
@@ -111,7 +111,7 @@ Flip through a leather-bound story journal, inspect plain-language conditions, e
 - **书签切换与翻书**：点击左下三枚彩色书签（或用手柄方向键移至左下书签按 `A`）切换“村民相册 / 故事索引 / 珍藏时刻”；使用底部翻页箭头、滚轮、`PageUp` / `PageDown` 或手柄 `LB` / `RB` 整页翻阅。搜索框按回车先列出候选并聚焦首项，再按回车或 `A` 打开。
 - **剧场控制与留影**　回放时按倍速键（手柄默认 `RB`）切换 `1x / 2x / 4x`。按 `H` 或按下右摇杆定格并隐藏界面。按 `F8`、`LB` 或点击相机抓拍无 UI 剧照。点击详情页缩略图管理封面或打开本地目录。
 - **回放角色立绘**　在 GMCM → Stardew Gallery 中选择“美化”（默认，`ReplayPortraitMode` 为 `Modded`）或“原版”（`Vanilla`）。只改变单幕回放、互动连播和自动影院的 NPC 对话立绘。没有原版立绘时保留当前立绘。地图角色、农夫、相册和正常游玩的对话保持原样。回放中已移除 `V`、对比按钮和分屏。
-- **开场隐藏剧场控制栏**　GMCM 中默认关闭（`HideReplayControlsOnStart` 为 `false`）。开启后，每幕开始、重演或回退时隐藏两组控件和曲名。滑到任一组原位置即可一起显示，单幕回放只有右侧一组。鼠标移开约 3 秒后淡出。隐藏时快捷键照常执行，回答提示仍可见。
+- **开场隐藏剧场控制栏**　GMCM 中默认关闭（`HideReplayControlsOnStart` 为 `false`）。关闭时，移动鼠标即可唤出控件。开启后，每幕开始、重演或回退时隐藏两组控件和曲名。滑到任一组原位置即可一起显示，单幕回放只有右侧一组。鼠标移开约 3 秒后淡出。隐藏时快捷键照常执行，回答提示仍可见。
 - **卸载模组**：直接删除 `Mods/StardewGallery` 文件夹即可（完全不污染存档资产；如需留存剧照、自定义命名与收藏记录，请提前备份 `event-photos/` 与 `user-data/`）。
 
 ### 来源追溯说明
@@ -122,7 +122,7 @@ Flip through a leather-bound story journal, inspect plain-language conditions, e
 
 ### 兼容性与已知限制
 
-- **Cinematic Events / Dialogue UI Unboxed**　两组控制栏在电影黑边上方绘制。气泡的样式和显示范围由 Unboxed 决定。若其他模组也替换了对话绘制，Unboxed 仍可能回退。自动影院遇到无法确认可见的选项时会等你作答。
+- **Cinematic Events / Dialogue UI Unboxed**　两组控制栏在电影黑边上方绘制。Cinematic Events 1.1.0 可能保留开场时的黑边高度，建议先调好窗口大小再放映。气泡的样式和显示范围由 Unboxed 决定。若其他模组也替换了对话绘制，Unboxed 仍可能回退。自动影院遇到无法确认可见的选项时会等你作答。
 
 - **仅限单人回放**：事件回放仅支持单人模式。网络联机、本地分屏及联机模式运行的存档均可浏览画廊并享受自然游玩静默留影，但不可回放；联机农场工的“一键解锁”仅在本次会话生效。
 - **基于当前状态**：画廊目录与回放均基于当前存档状态及当前生效的模组资产动态解析。未满足 Content Patcher `When` 加载条件的分支、节日主流程、夜间特殊结算（`FarmEvent`）、影院放映及纯 C# 自定义事件不在回放收录范围内（婚礼支持发生当下自动留影纪念，不做状态机重跑回放）。
@@ -145,7 +145,7 @@ dotnet run --project Checks/StardewGallery.Checks.csproj -c Release
 dotnet run --project PersistenceChecks/StardewGallery.PersistenceChecks.csproj -c Release
 ```
 
-Windows 上可用一条命令依次运行构建、两套检查、SMAPI 运行时检查和打包：`pwsh tools/Verify-Local.ps1 -GamePath "<游戏目录>"`。本地版验证见 [2.14.0 验收记录](docs/RELEASE_2.14.0_ACCEPTANCE.md)。
+Windows 上可用一条命令依次运行构建、两套检查、SMAPI 运行时检查和打包：`pwsh tools/Verify-Local.ps1 -GamePath "<游戏目录>"`。验证范围见 [2.14.0 验收记录](docs/RELEASE_2.14.0_ACCEPTANCE.md)。
 
 ### 许可证
 
@@ -235,7 +235,7 @@ Close the game and back up `Mods/StardewGallery`. Extract the new version into a
 - **Bookmarks & Page Turning**: Click the three colored ribbons at the bottom-left of the book (or move down/left on a controller and press `A`) to switch between **Villager Albums**, **Story Index**, and **Treasured Moments**. Flip whole pages via the bottom arrows, mouse wheel, `PageUp` / `PageDown`, or controller `LB` / `RB`. Pressing Enter in search focuses the first match without immediately opening it.
 - **Theater controls and photos**　Cycle through `1x / 2x / 4x` with the speed key (`RB` by default). Press `H` or click the right stick to freeze and hide the UI. Use `F8`, `LB` or the camera button to take a clean photo. Click the detail thumbnail to manage covers or open the local folder.
 - **Replay portraits**　In GMCM → Stardew Gallery, choose **Modded** (default) or **Vanilla** for `ReplayPortraitMode`. This affects NPC dialogue portraits in single scenes, Interactive and Cinema. Characters without an original portrait keep their current one. Map sprites, the farmer, albums and normal gameplay are unchanged. The `V` shortcut, comparison button and split view have been removed.
-- **Hide controls at the start of each scene**　Off by default (`HideReplayControlsOnStart` is `false`). Turn it on to hide both bars and music titles at the start of every scene, including Repeat and Previous. Move over either bar’s usual position to reveal both. Single scenes only have the right bar. Controls fade about three seconds after you move away. Shortcuts work while hidden and prompts for answers remain visible.
+- **Hide controls at the start of each scene**　Off by default (`HideReplayControlsOnStart` is `false`). By default, moving the mouse reveals the controls. Turn it on to hide both bars and music titles at the start of every scene, including Repeat and Previous. Move over either bar’s usual position to reveal both. Single scenes only have the right bar. Controls fade about three seconds after you move away. Shortcuts work while hidden and prompts for answers remain visible.
 - **Uninstall**: Delete `Mods/StardewGallery` (no custom furniture or save-entity assets are ever injected into your save; back up `event-photos/` and `user-data/` if you wish to keep your photos, custom names, and favorites).
 
 ### Event Sources
@@ -246,7 +246,7 @@ Close the game and back up `Mods/StardewGallery`. Extract the new version into a
 
 ### Compatibility & Limitations
 
-- **Cinematic Events / Dialogue UI Unboxed**　Playback controls draw above the letterbox bars. Unboxed controls which dialogues use bubbles. It may fall back if another mod replaces dialogue drawing. Cinema waits for you if it cannot confirm the selected row is visible.
+- **Cinematic Events / Dialogue UI Unboxed**　Playback controls draw above the letterbox bars. Set the window size before playback because Cinematic Events 1.1.0 may keep the initial bar height. Unboxed controls which dialogues use bubbles. It may fall back if another mod replaces dialogue drawing. Cinema waits for you if it cannot confirm the selected row is visible.
 
 - **Single-Player Replay Only**: Replays require single-player mode. Multiplayer and split-screen players can browse the gallery and capture natural-play auto-mementos, while a farmhand's Unlock All applies to the current session only.
 - **Current-State Catalog**: Both the catalog and replays use your current save state and currently active mod assets. Inactive Content Patcher `When` patches, main festival flows, overnight `FarmEvent` scenes, movie screenings, and pure C# custom events are not replayable (weddings are captured live as photo mementos rather than state-machine replayed).
@@ -269,7 +269,7 @@ dotnet run --project Checks/StardewGallery.Checks.csproj -c Release
 dotnet run --project PersistenceChecks/StardewGallery.PersistenceChecks.csproj -c Release
 ```
 
-On Windows, one command runs the build, both check suites, SMAPI runtime checks, and packaging: `pwsh tools/Verify-Local.ps1 -GamePath "<game folder>"`. See the [2.14.0 validation record](docs/RELEASE_2.14.0_ACCEPTANCE.md) for the local build.
+On Windows, one command runs the build, both check suites, SMAPI runtime checks, and packaging: `pwsh tools/Verify-Local.ps1 -GamePath "<game folder>"`. See the [2.14.0 validation record](docs/RELEASE_2.14.0_ACCEPTANCE.md) for test coverage and known limitations.
 
 ### License
 

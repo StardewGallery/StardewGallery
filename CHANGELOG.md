@@ -1,6 +1,6 @@
 # Changelog / 更新日志
 
-## 2.14.0 · 本地版 / Local build · 未公开发布 / Unreleased
+## 2.14.0 - 2026-12-17 - Director Mode & Replay Compatibility / 导演模式与回放兼容
 
 - **电影黑边与控制栏**　修复 Cinematic Events 遮住导演按钮的问题。新增“开场隐藏剧场控制栏”，默认关闭。开启后每幕开场隐藏，鼠标移入任一组时同时显示，移开后延时淡出。单幕回放沿用右侧按钮，快捷键在隐藏时仍可用。
 - **气泡与立绘**　移除会让 Dialogue UI Unboxed 停用气泡的对话绘制补丁。自动影院只确认已显示且可见的选项。回放中的 `V`、立绘按钮和分屏已移除。GMCM 可选“美化”（默认）或“原版”，只影响回放 NPC 的对话立绘。
@@ -21,6 +21,8 @@
 - **Replay safety.** Leave dynamic mine floors before starting a replay. After a failed restore, the gallery reloads the original save only if its identity, file list and SHA-256 hashes match the backup. Otherwise it keeps the backup and returns to the title screen. Saving stays blocked until loading finishes or the title screen takes over.
 - **Player data.** The chronicle and explored choices retry temporary file errors. Photo writes pause when the index is inaccessible. Version checks protect newer JSON formats, and inaccessible backups leave favorites read-only. Index recovery excludes archived photos and clears invalid covers. A failed photo write cleans up its own temporary index.
 - **Clues and replay scenes.** Encounter badges require a shared time window. Controller events are read-only in the Story Index. Replays use actual rain at the destination for `sunny` and `rainy`, preserving matching snow, wind and custom weather.
+
+[2.14.0 版本说明 / Release notes](docs/RELEASE_2.14.0_NOTES.md)
 
 ## 2.13.1 - 2026-12-10 - Audit Fixes & Verification Hardening / 审计修复与验证加固
 
