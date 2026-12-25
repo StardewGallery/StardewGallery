@@ -18,6 +18,12 @@ internal sealed record DirectorPrompt(string Key, string Signature, string Path,
     internal bool Valid(DirectorSelection choice) => choice.Prompt == Key && choice.Signature == Signature
         && (uint)choice.Option < Options.Length;
 
+    internal DirectorSelection? Preset(DirectorAct act)
+    {
+        var choice = act.Choices.FirstOrDefault(c => c.Prompt == Key);
+        return choice != null && Valid(choice) && act.Choices.Count(c => c.Prompt == Key) == 1 ? choice : null;
+    }
+
     internal int Original(IReadOnlySet<string> answers, IReadOnlySet<string> mail)
     {
         int result = -1;
@@ -54,6 +60,11 @@ internal sealed class DirectorChoiceGraph
     internal bool Incomplete { get; private set; }
     internal string Fingerprint { get; }
     internal DirectorVersion? Version(string? key) => key is null ? null : Versions.FirstOrDefault(v => v.Key == key);
+
+    internal bool VersionMismatch(DirectorAct act) => act.VersionKey != null && Version(act.VersionKey) == null;
+    internal DirectorSelection? Preset(DirectorAct act, DirectorPrompt prompt) => VersionMismatch(act) ? null : prompt.Preset(act);
+    internal int ValidPresetCount(DirectorAct act) => VersionMismatch(act) ? 0 : Prompts.Count(p => p.Preset(act) != null);
+    internal bool HasInvalid(DirectorAct act) => VersionMismatch(act) || act.Choices.Length != ValidPresetCount(act);
 
     // Preserve quoted slashes and escapes without expanding third-party text tokens.
     internal static string[] Split(string raw) => GameQuerySplit.SplitQuoteAware(raw, '/',

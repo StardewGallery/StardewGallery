@@ -71,6 +71,32 @@ internal sealed class CharacterAppearance : ICharacterAppearance
         animationDescriptionsAttempted = false;
     }
 
+    // Album portraits use the first expression. A playing dialogue needs its current face.
+    internal CinemaPortrait? ReplayPortrait(NPC npc, Texture2D sheet, int expression)
+    {
+        PortraitureImage? selected = portraiture.Read(sheet);
+        PortraitFrame? frame = selected?.Frame ?? dialogue.Get(npc, npc.Name, sheet, includeDefault: false);
+        HdPortraitEntry? hd = frame == null ? hdPortraits.Get(npc, npc.Name, sheet) : null;
+        frame ??= hd?.SelectFrame(NowMs) ?? dialogue.Get(npc, npc.Name, sheet);
+        if (frame == null) return CinemaPortrait.Native(sheet, expression);
+        if (frame.Disabled || frame.Alpha <= 0) return null;
+        Texture2D texture = selected?.Texture ?? (frame.TexturePath is { Length: > 0 } path
+            ? content.Load<Texture2D>(path) : sheet);
+        if (hd?.IsAnimated == true) frame = hd.SelectFrame(NowMs, texture.Width, texture.Height) ?? frame;
+        if (texture.IsDisposed || !frame.TryRegion(texture.Width, texture.Height, out var area))
+            throw new InvalidDataException("Portrait frame outside the current sheet.");
+        var region = new Rectangle(area.X, area.Y, area.Width, area.Height);
+        if (expression > 0 && (frame.X < 0 || hd != null || selected is { Forced: false }))
+        {
+            int strideX = region.Width * (hd?.IsAnimated == true ? hd.Animation!.HFrames : 1);
+            int strideY = region.Height * (hd?.IsAnimated == true ? hd.Animation!.VFrames : 1);
+            int columns = texture.Width / strideX;
+            if (columns > 0 && expression < (long)columns * (texture.Height / strideY))
+                region.Offset(expression % columns * strideX, expression / columns * strideY);
+        }
+        return new(texture, region, Math.Clamp(frame.Alpha, 0, 1));
+    }
+
     /// <summary>
     /// Game1.getCharacterFromName walks every location (all of them for a name with no NPC). Menus prepare each
     /// visible portrait every frame, so read all villagers in one pass and reuse it for a second.

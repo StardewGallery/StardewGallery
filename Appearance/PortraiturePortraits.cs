@@ -4,7 +4,7 @@ using Microsoft.Xna.Framework.Graphics;
 
 namespace StardewGallery.Appearance;
 
-internal sealed record PortraitureImage(Texture2D Texture, PortraitFrame Frame);
+internal sealed record PortraitureImage(Texture2D Texture, PortraitFrame Frame, bool Forced = false);
 
 internal sealed class PortraiturePortraits
 {
@@ -33,7 +33,7 @@ internal sealed class PortraiturePortraits
             throw new InvalidOperationException("Portraiture portrait frame is outside its backing texture.");
 
         // Drawing the real image keeps gallery placement independent of Above Box mode.
-        return new(texture, frame);
+        return new(texture, frame, forced.HasValue);
     }
 
     private Access Accessor(Type type)

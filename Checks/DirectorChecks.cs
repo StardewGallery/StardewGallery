@@ -111,10 +111,20 @@ internal static class DirectorChecks
         Check(repeated.Prompts.Single().Original(new HashSet<string> { "83" }, new HashSet<string>()) < 0, "ambiguous answer ID");
         var quick = new DirectorChoiceGraph(Make("Q", """quickQuestion "Pick#First#Second#Third(break)addMailReceived left(break)(break)addMailReceived right"/end""").Resolved);
         Check(quick.Prompts.Single().Options.Length == 3 && quick.Prompts.Single().Options[1].Writes.Count == 0, "empty quick branch");
+        var two = new DirectorChoiceGraph(Make("QA", """question fork0 "A#B#C"/question fork1 "D#E#F"/end""").Resolved);
+        var good = two.Prompts[1].Select(1);
+        var invalid = two.Prompts[0].Select(0) with { Signature = "old" };
+        var mixed = stale with { Choices = [invalid, good] };
+        Check(two.HasInvalid(mixed) && two.ValidPresetCount(mixed) == 1 && two.Preset(mixed, two.Prompts[1]) == good
+            && two.Preset(mixed, two.Prompts[0]) == null, "a stale choice cannot block a sibling preset");
+        Check(two.ValidPresetCount(mixed with { VersionKey = "expired" }) == 0
+            && two.ValidPresetCount(mixed with { Choices = [good, good] }) == 0, "ambiguous and stale versions never preview as valid");
         var cycle = Graph(Make("Z/e Y", points: 1500), Make("Y/e Z", points: 1000), Make("X/e Y"));
         Check(cycle.CharacterScript("Book", "Leah", null).Acts.Last().EventId == "X", "cycle before downstream");
         Check(Graph(Make("A"), Make("A", place: "Beach")).Nodes.Count() == 2, "identity includes asset");
-        Check(DirectorTiming.ReadingTicks(0,1) == 108 && DirectorTiming.ReadingTicks(200,1) == 210, "read bounds");
+        Check(DirectorTiming.HighlightTicks == 48 && DirectorTiming.DrawTimeout == 120, "preselection timing");
+        Check(DirectorTiming.Answer(ask, stale with { Choices = [ask.Select(0), ask.Select(1)] }, original,
+            DirectorFallback.OriginalOrFirst) == -1, "conflicting presets cannot answer");
         Check(!ReplayAccessPolicy.DirectorEntry(false, false).Allowed && !ReplayAccessPolicy.DirectorEntry(true, true).Allowed, "director gate");
         Check(ReplayAccessPolicy.DirectorAct(StoryKind.Ordinary, true, true, false, false, true, false, false, false, false).Allowed
             && !ReplayAccessPolicy.Evaluate(StoryKind.Ordinary, true, true, false).Allowed, "ordinary exception scoped to director");

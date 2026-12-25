@@ -10,6 +10,13 @@ internal sealed class EventDefinitionSources(IModHelper helper, IMonitor monitor
 {
     private EventDefinitionIndex? index;
     private ModProvenanceService? provenance;
+    private IReadOnlyDictionary<string, string>? directories;
+
+    internal string? LoadedDirectory(string id)
+    {
+        EnsureScanned();
+        return directories?.GetValueOrDefault(id);
+    }
     private readonly HashSet<string> gameAssets = new(StringComparer.OrdinalIgnoreCase);
     // The scanners keep each pack's results until a file it read changes, so asset invalidations don't rescan every pack.
     // SMAPI matches mod file paths case-insensitively by default on Linux and Android (UseCaseInsensitivePaths).
@@ -34,6 +41,7 @@ internal sealed class EventDefinitionSources(IModHelper helper, IMonitor monitor
     {
         index = null;
         provenance = null;
+        directories = null;
         gameAssets.Clear();
         if (!full) return;
         contentPacks = new(ReadCompiledDefinitions, NormalizeJson, IgnoreCase);
@@ -89,6 +97,7 @@ internal sealed class EventDefinitionSources(IModHelper helper, IMonitor monitor
                 var allIdentities = allMods.Select(mod => new ModDirectoryIdentity(mod.Manifest.UniqueID,
                     mod.Manifest.Version.ToString(), mod.Manifest.ContentPackFor?.UniqueID, mod.Manifest.EntryDll)).ToArray();
                 discovered = ModDirectoryDiscovery.Discover(root, allIdentities, NormalizeJson);
+                directories = discovered.Directories;
                 issues += discovered.Issues.Count;
                 foreach (EventDefinitionScanIssue issue in discovered.Issues.Take(5))
                     monitor.Log($"Event mod directory scan {issue.RelativePath}: {issue.Reason}", LogLevel.Debug);

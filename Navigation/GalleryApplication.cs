@@ -164,9 +164,18 @@ internal sealed class GalleryApplication(IModHelper helper, IMonitor monitor, Ga
             OriginTab = history.Current?.OriginTab ?? GalleryBookTab.Villagers });
     }
 
+    private GalleryLocationNames? directorLocations;
     internal string DirectorTitle(DirectorNode node, string? character)
-        => view?.DirectorTitle(node, character) ?? node.Entry.EventId;
-    internal string DirectorName(string name) => view?.Characters.Get(name) ?? name;
+    {
+        if (view != null) return view.DirectorTitle(node, character);
+        string? custom = names.Get(node.Identity);
+        if (string.IsNullOrWhiteSpace(custom) && node.RouteTitleKey is { } key) return helper.Translation.Get(key);
+        directorLocations ??= new(helper.Translation);
+        return GalleryCardTitleFormatter.FormatStoryCardTitle(node.Entry, custom,
+            directorLocations.Get(node.Entry.LocationName), GalleryDrawing.TextSeparator, false, character,
+            hearts => helper.Translation.Get("event.hearts", new { hearts }), id => helper.Translation.Get(id));
+    }
+    internal string DirectorName(string name) => view?.Characters.Get(name) ?? NPC.GetDisplayName(name);
 
     public void StartDirector(DirectorScript script)
     {

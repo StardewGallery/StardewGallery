@@ -38,6 +38,7 @@ QueryUpgradeChecks.Run();
 StoryCatalogChecks.Run();
 StoryReplayChecks.Run();
 DirectorChecks.Run();
+CinemaChecks.Run();
 ConditionCoverageChecks.Run(FakeSplitArgs);
 if (args.Contains("--benchmark-search"))
     GallerySearchChecks.Benchmark();

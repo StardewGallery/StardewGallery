@@ -4,13 +4,13 @@
 
 *宣传插画由 AI 生成 / Promotional artwork generated with AI*
 
-> **最新版本 2.14.0** · 导演模式、电影黑边与气泡兼容、回放保护。[版本说明](docs/RELEASE_2.14.0_NOTES.md)
+> **最新版本 2.15.1** · 1× 可自动翻页，互动连播会执行预选，影院默认整句淡入。[版本说明](docs/RELEASE_2.15.1_NOTES.md)
 >
-> **Latest release 2.14.0** · Director mode, letterbox and dialogue compatibility, and replay safeguards. [Release notes](docs/RELEASE_2.14.0_NOTES.md)
+> **Latest release 2.15.1** · Auto-advance works at 1×, Interactive shows honor presets, and captions fade in as complete lines. [Release notes](docs/RELEASE_2.15.1_NOTES.md)
 
 Copyright (C) 2026 Ayulog. Licensed under the GNU General Public License v3.0.
 
-[中文说明](#中文) · [English](#english) · [下载 / Download 2.14.0](https://github.com/StardewGallery/StardewGallery/releases/tag/v2.14.0) · [更新日志 / Changelog](CHANGELOG.md)
+[中文说明](#中文) · [English](#english) · [下载 / Download 2.15.1](https://github.com/StardewGallery/StardewGallery/releases/tag/v2.15.1) · [更新日志 / Changelog](CHANGELOG.md)
 
 ---
 
@@ -50,7 +50,7 @@ Flip through a leather-bound story journal, inspect plain-language conditions, e
 - **安全回放、立绘设置、分支（If 线）鉴赏与剧场控制**
   - 支持回放已经历的好感故事；当同一角色的互斥平行事件已真实经历其中一条时，同组错过的路线自动作为**平行分支（If 线）**开放安全鉴赏（不写入真实 `eventsSeen`）；也可开启“**一键解锁全部**”临时浏览全部可回放内容。
   - 回放期间自动切入所需的季节画面、时间与原版天气（含从正向 GSQ 条件提取），临时遮蔽本事件已答过的内联 `$q` 选项以便重温不同对话回应，并支持在详情页切换同事件 **`fork` 子分支路线**；结束、跳过或中断后完整恢复回放前状态并禁止回放中保存。
-  - 支持 **1x / 2x / 4x 倍速**、可选的 **2x / 4x 普通对话自动推进**（遇选项停下）、自动淡出的控制栏、配乐曲名和定格观景。定格期间仍能抓拍。回放角色立绘和开场隐藏可在 GMCM 中配置。
+  - 支持 **1× / 2× / 4×** 和全部倍速下可选的普通对白自动继续。单幕问题由你选择。控制栏和曲名可淡出。定格期间仍能抓拍。回放立绘和开场隐藏可在 GMCM 中配置。
   - 手账八音盒可试听剧情配乐，并按同一曲目筛选故事。回放时，当初选择以墨水印章标记，详情页显示分支探索进度。
 - **静默自动留影、婚礼留念卡与珍藏时刻**
   - 默认开启**静默自动留念**（可在 GMCM 关闭）：在正常游玩自然触发尚未留存照片的剧情、村民婚礼或首次回放无封面故事时，待画面稳定后静默生成首张无 UI 剧照设为初始封面（不播快门声、不弹提示条）。
@@ -78,10 +78,19 @@ Flip through a leather-bound story journal, inspect plain-language conditions, e
 
 - **故事线**按剧情依赖与好感阶段排列，现场回答决定后续路线。选中后续剧情可反向预选相关回答。**全部路线**能接连放映画展、网店等独立剧情，共用前置只放一次。同一幕有不同演出时，可在右页选版本或加播另一版。
 - **自由编排**可以混排不同角色、普通剧情和重复幕次。用左页搜索、启停和调序，用右页预选回答。添加、移动或复制会切到自由编排。普通剧情单幕开关不影响导演模式。剧本下拉栏用于新建和切换，旁边的 `...` 可改名、另存或删除。
-- **互动连播**由你现场作答。**自动影院**在 1x、2x、4x 下自动翻页并提交已预选的回答。关键问题未预选、题目发生变化或无法确定选项时，放映会等你选择。普通问题的策略和婚礼照片插页可在放映设置中调整。
+- **互动连播**和**自动影院**都会执行有效预选。互动连播的其余问题由你作答，普通对白按 GMCM 的“自动继续普通对话”设置翻页。自动影院始终自动翻页，未预选的普通问题按放映设置处理。关键问题缺少预选或匹配失败时会等你选择。
 - 上一幕、重演、下一幕、切换模式和结束依次使用 `PageUp`、`Home`、`PageDown`、`Tab`、`End`，手柄为 `LT`、按下左摇杆、`RT`、`Y`、`Back`。游戏原有跳过只跳本幕。插页时点按确认跳过，按 `Esc` 或 `B` 结束。
 
 每场放映备份一次，全程禁止保存，放映前后核验备份和存档。回答、信件、已看事件和对话话题可在放映中临时改变。未满足婚姻或房屋条件仍可尝试，演出可能不完整。其他 Mod 的私有数据、外部文件和回调可能无法恢复。若恢复失败需要重载，会丢失上次保存后的进度。
+
+### 沉浸式电影放映
+
+在 GMCM 打开 **Stardew Gallery → 沉浸式电影放映**。互动连播和自动影院默认使用新外观，单幕默认沿用原界面。三个开关分别控制导演外观、单幕外观、影院字幕与选项。日常对话不受影响。
+
+- **画幅与字幕**　默认 2.39∶1，位置和字号自动适配下黑边。空间不够时字幕移入画面。可改为固定位置、字号、画幅或黑边百分比。单人发言默认只显示台词，多人发言默认显示当前头像。两组都能选姓名、头像或自定义组合。
+- **字幕动画与阅读**　默认整句淡入，也可选即时、逐词或逐字。识别 QingGo.BilingualText 2.5.0 提供的同页语言对，优先将游戏当前语言放在上行，缺译文时只显示一行。双语按较慢一行计时，默认多留 15%。长句按段显示，确认先补全本段，再逐段前进。
+- **预选与接管**　题面读完后，核对通过且完整可见的预选会高亮约 0.8 秒再提交。可用鼠标、滚轮、方向键或手柄接管。选择题无法自动确认时，屏幕会提示原因。
+- **主题与配色**　在四套主题间预览。进入“高级配色”查看每项实际色值，取消“跟随主题”后用 RGB 滑条修改。重新勾选可还原单项。没有 GMCM 时可在 [配置文件](docs/CINEMA_PRESENTATION_DESIGN.md) 中设置颜色。
 
 ### 安装与可选配置
 
@@ -111,7 +120,7 @@ Flip through a leather-bound story journal, inspect plain-language conditions, e
 - **书签切换与翻书**：点击左下三枚彩色书签（或用手柄方向键移至左下书签按 `A`）切换“村民相册 / 故事索引 / 珍藏时刻”；使用底部翻页箭头、滚轮、`PageUp` / `PageDown` 或手柄 `LB` / `RB` 整页翻阅。搜索框按回车先列出候选并聚焦首项，再按回车或 `A` 打开。
 - **剧场控制与留影**　回放时按倍速键（手柄默认 `RB`）切换 `1x / 2x / 4x`。按 `H` 或按下右摇杆定格并隐藏界面。按 `F8`、`LB` 或点击相机抓拍无 UI 剧照。点击详情页缩略图管理封面或打开本地目录。
 - **回放角色立绘**　在 GMCM → Stardew Gallery 中选择“美化”（默认，`ReplayPortraitMode` 为 `Modded`）或“原版”（`Vanilla`）。只改变单幕回放、互动连播和自动影院的 NPC 对话立绘。没有原版立绘时保留当前立绘。地图角色、农夫、相册和正常游玩的对话保持原样。回放中已移除 `V`、对比按钮和分屏。
-- **开场隐藏剧场控制栏**　GMCM 中默认关闭（`HideReplayControlsOnStart` 为 `false`）。关闭时，移动鼠标即可唤出控件。开启后，每幕开始、重演或回退时隐藏两组控件和曲名。滑到任一组原位置即可一起显示，单幕回放只有右侧一组。鼠标移开约 3 秒后淡出。隐藏时快捷键照常执行，回答提示仍可见。
+- **开场隐藏剧场控制栏**　默认关闭。开启后每幕、重演和回退从隐藏状态开始。影院模式将鼠标移至顶部唤出，静置约 2 秒后淡出，可关闭淡出。经典模式移到任一组控件即可唤出，约 3 秒后淡出。快捷键和回答提示始终可用。
 - **卸载模组**：直接删除 `Mods/StardewGallery` 文件夹即可（完全不污染存档资产；如需留存剧照、自定义命名与收藏记录，请提前备份 `event-photos/` 与 `user-data/`）。
 
 ### 来源追溯说明
@@ -122,7 +131,7 @@ Flip through a leather-bound story journal, inspect plain-language conditions, e
 
 ### 兼容性与已知限制
 
-- **Cinematic Events / Dialogue UI Unboxed**　两组控制栏在电影黑边上方绘制。Cinematic Events 1.1.0 可能保留开场时的黑边高度，建议先调好窗口大小再放映。气泡的样式和显示范围由 Unboxed 决定。若其他模组也替换了对话绘制，Unboxed 仍可能回退。自动影院遇到无法确认可见的选项时会等你作答。
+- **Cinematic Events / Dialogue UI Unboxed**　镜头由 Cinematic Events 控制。画廊固定屏幕黑边、字幕和选项，换人时默认多留 350 ms。Cinematic Events 1.1.0 较厚的黑边仍可能保留。遇到旋转斜边建议停用 Event Black Bars。使用 Unboxed 时建议只启用一套日常对白界面。关闭影院字幕可沿用气泡或游戏原版。
 
 - **仅限单人回放**：事件回放仅支持单人模式。网络联机、本地分屏及联机模式运行的存档均可浏览画廊并享受自然游玩静默留影，但不可回放；联机农场工的“一键解锁”仅在本次会话生效。
 - **基于当前状态**：画廊目录与回放均基于当前存档状态及当前生效的模组资产动态解析。未满足 Content Patcher `When` 加载条件的分支、节日主流程、夜间特殊结算（`FarmEvent`）、影院放映及纯 C# 自定义事件不在回放收录范围内（婚礼支持发生当下自动留影纪念，不做状态机重跑回放）。
@@ -145,7 +154,7 @@ dotnet run --project Checks/StardewGallery.Checks.csproj -c Release
 dotnet run --project PersistenceChecks/StardewGallery.PersistenceChecks.csproj -c Release
 ```
 
-Windows 上可用一条命令依次运行构建、两套检查、SMAPI 运行时检查和打包：`pwsh tools/Verify-Local.ps1 -GamePath "<游戏目录>"`。验证范围见 [2.14.0 验收记录](docs/RELEASE_2.14.0_ACCEPTANCE.md)。
+Windows 上可用 `pwsh tools/Verify-Local.ps1 -GamePath "<游戏目录>"` 依次运行构建、两套检查、SMAPI 运行时检查和打包。验证范围见 [2.15.1 验收记录](docs/RELEASE_2.15.1_ACCEPTANCE.md)。
 
 ### 许可证
 
@@ -174,7 +183,7 @@ Windows 上可用一条命令依次运行构建、两套检查、SMAPI 运行时
 - **Safe Replay, Portrait Settings, Parallel Branch Appreciation & Theater Controls**
   - Replay seen heart stories, enjoy **Parallel Branch (If-Route)** cutscenes automatically unlocked once you have experienced a mutually exclusive sibling route in your save (without writing to your real `eventsSeen`), or toggle **Unlock All** for temporary gallery-wide browsing.
   - Replays apply required seasonal visuals, time, and vanilla weather (extracted from both legacy preconditions and positive GSQ clauses), temporarily mask in-scene answered `$q` dialogue IDs so choices can be re-experienced, and offer an on-page **`fork` sub-route selector**—while blocking saves and restoring your exact player/world snapshot afterward.
-  - Choose **1x / 2x / 4x** speed. Optional auto-advance at 2x or 4x pauses for choices. Controls and music titles fade after inactivity. Freeze the scene to take a photo. GMCM lets you choose replay portraits and hide controls at the start of each scene.
+  - Choose **1× / 2× / 4×** speed. Optional dialogue auto-advance works at every speed. Single replays wait for your answers. Controls and music titles fade after inactivity. Freeze the scene to take a photo. GMCM lets you choose replay portraits and hide controls at the start of each scene.
   - Use the journal music box to preview a track and filter stories by that track. Ink stamps mark earlier dialogue choices during replay, and the detail page shows branch progress.
 - **Silent Auto-Memento, Wedding Mementos & Treasured Moments**
   - **Silent Auto-Memento** (on by default in GMCM) quietly captures a clean, UI-free initial cover photo when you naturally experience an uncovered story or villager wedding—or replay an uncovered scene—without shutter sound or intrusive banners.
@@ -202,10 +211,19 @@ In single player, turn on **Unlock All** for the current save. Open **Director m
 
 - **Story** follows dependencies, relationship stages and your answers. Select a later scene to preset the answer that leads to it. **All routes** can play both of Leah’s exhibitions with a single introduction. Use the right page to select or add another performance of the same scene.
 - **Custom** lets you mix heart events, ordinary stories and repeats across characters. Search, enable or reorder scenes on the left and preset answers on the right. Adding, moving or copying a scene switches to Custom. Director mode includes ordinary stories even when single-scene ordinary replay is disabled. Use the script dropdown to create or switch scripts and `...` to rename, save a copy or delete.
-- **Interactive** waits for your answers. **Cinema** turns pages at 1x, 2x or 4x and submits preset answers. It waits for you on unassigned key questions or when it cannot match an answer safely. Playback settings control ordinary questions and the optional wedding photo.
+- **Interactive** and **Cinema** both use valid preset answers. Interactive leaves other questions to you and follows the dialogue auto-advance setting in GMCM. Cinema always advances dialogue and uses the playback settings for ordinary questions without presets. Unassigned key questions and uncertain matches wait for your input.
 - Use `PageUp`, `Home`, `PageDown`, `Tab` and `End` for previous, repeat, next, change mode and stop. The controller equivalents are `LT`, left stick click, `RT`, `Y` and `Back`. The game’s Skip button advances one scene. Confirm skips the interlude, while `Esc` or `B` ends the show.
 
 One backup covers the entire show. Saving is blocked throughout, and the save and backup are verified before and after the show. Answers, mail, seen events and conversation topics can change temporarily. Marriage or house requirements can affect the performance. Other mods’ private state, files and callbacks may persist. A recovery reload loses progress since your last save.
+
+### Cinema presentation
+
+Open **Stardew Gallery → Cinema presentation** in GMCM. Interactive and automatic Director shows use cinema by default. Single replays keep the existing interface. Separate switches control Director mode, single replays and the gallery’s dialogue interface. Daily conversations stay unchanged.
+
+- **Framing and subtitles** default to 2.39:1 with automatic placement and sizing. Captions move into the picture if the lower bar is too small. You can set the position, size, aspect or bar percentage. One speaker defaults to dialogue alone. Multiple speakers default to the current portrait. Each group has its own name and portrait options.
+- **Subtitle animation and pacing** default to a full-line fade. You can switch to instant, word-by-word or typewriter display. Same-page pairs from QingGo.BilingualText 2.5.0 show the game language first when available. Missing translations use a single line. Both lines advance together, allowing the slower line an extra 15% by default. Confirm to finish a reveal, then advance one segment at a time.
+- **Choices** highlight a verified, fully visible answer for about 0.8 seconds before submitting. Take over with a click, the scroll wheel, arrows or the D-pad. If an answer cannot be verified, a short message explains why.
+- **Theme and colors** offers four themes. Open Advanced colors to see each effective value. Uncheck Use theme color to edit RGB channels. Check it again to restore that color. Without GMCM, edit the [configuration fields](docs/CINEMA_PRESENTATION_DESIGN.md).
 
 ### Installation & Optional Dependencies
 
@@ -216,7 +234,7 @@ One backup covers the entire show. Saving is blocked throughout, and the save an
 When upgrading from the previous mod ID, update the existing mod folder and keep `config.json`, `event-photos/` and `user-data/`. SMAPI stores the Unlock All setting per mod ID, so re-enable it once in each save where you used it. Mods and content packs that depend on the gallery should use `Ayulog.StardewGallery` as the dependency ID and target `Mods/Ayulog.StardewGallery/BackdropsManifest` for backdrop patches.
 
 **Optional Mods:**
-- **Generic Mod Config Menu (GMCM)**: Configure gallery, speed, screenshot and scenic-pause keybinds, show background controller events, silent auto-memento, morning encounter hints, vanilla Social tab clue badges, ordinary event replay, dialogue auto-advance (`2x / 4x`), rollback warnings, and debug diagnostics in-game. Choose affinity, daily random, nature, festival or custom scenery with `ScenicRotationMode`. Toggle replay choice friendship hints with `ShowChoiceFriendshipHints`. Without GMCM, edit `config.json` directly.
+- **Generic Mod Config Menu (GMCM)**: Configure gallery, speed, screenshot and scenic-pause keybinds, show background controller events, silent auto-memento, morning encounter hints, vanilla Social tab clue badges, ordinary event replay, dialogue auto-advance at all three speeds, rollback warnings, and debug diagnostics in-game. Choose affinity, daily random, nature, festival or custom scenery with `ScenicRotationMode`. Toggle replay choice friendship hints with `ShowChoiceFriendshipHints`. Without GMCM, edit `config.json` directly.
 - **Cosmetic Frameworks**: None are required. Portraiture, DDFC, HD Portraits, and Scale Up Unofficial are supported read-only with automatic fallback to standard portraits if an asset fails to load.
 
 ### Updating from Older Versions
@@ -235,7 +253,7 @@ Close the game and back up `Mods/StardewGallery`. Extract the new version into a
 - **Bookmarks & Page Turning**: Click the three colored ribbons at the bottom-left of the book (or move down/left on a controller and press `A`) to switch between **Villager Albums**, **Story Index**, and **Treasured Moments**. Flip whole pages via the bottom arrows, mouse wheel, `PageUp` / `PageDown`, or controller `LB` / `RB`. Pressing Enter in search focuses the first match without immediately opening it.
 - **Theater controls and photos**　Cycle through `1x / 2x / 4x` with the speed key (`RB` by default). Press `H` or click the right stick to freeze and hide the UI. Use `F8`, `LB` or the camera button to take a clean photo. Click the detail thumbnail to manage covers or open the local folder.
 - **Replay portraits**　In GMCM → Stardew Gallery, choose **Modded** (default) or **Vanilla** for `ReplayPortraitMode`. This affects NPC dialogue portraits in single scenes, Interactive and Cinema. Characters without an original portrait keep their current one. Map sprites, the farmer, albums and normal gameplay are unchanged. The `V` shortcut, comparison button and split view have been removed.
-- **Hide controls at the start of each scene**　Off by default (`HideReplayControlsOnStart` is `false`). By default, moving the mouse reveals the controls. Turn it on to hide both bars and music titles at the start of every scene, including Repeat and Previous. Move over either bar’s usual position to reveal both. Single scenes only have the right bar. Controls fade about three seconds after you move away. Shortcuts work while hidden and prompts for answers remain visible.
+- **Hide controls at the start of each scene** is off by default. Enable it to start every scene, repeat and rewind with controls hidden. Move to the top in cinema mode or hover over either group in classic mode. Cinema controls fade after two seconds unless disabled. Classic controls fade after three seconds. Shortcuts and answer hints stay available.
 - **Uninstall**: Delete `Mods/StardewGallery` (no custom furniture or save-entity assets are ever injected into your save; back up `event-photos/` and `user-data/` if you wish to keep your photos, custom names, and favorites).
 
 ### Event Sources
@@ -246,7 +264,7 @@ Close the game and back up `Mods/StardewGallery`. Extract the new version into a
 
 ### Compatibility & Limitations
 
-- **Cinematic Events / Dialogue UI Unboxed**　Playback controls draw above the letterbox bars. Set the window size before playback because Cinematic Events 1.1.0 may keep the initial bar height. Unboxed controls which dialogues use bubbles. It may fall back if another mod replaces dialogue drawing. Cinema waits for you if it cannot confirm the selected row is visible.
+- **Cinematic Events / Dialogue UI Unboxed**　Cinematic Events handles camera movement. Gallery anchors bars, captions and choices to the screen and adds 350 ms by default when the speaker changes. Wider Cinematic Events 1.1.0 bars can remain visible. If bars tilt, disable Event Black Bars. Use one daily dialogue interface at a time. Turn off cinema dialogue to use Unboxed or the game’s default interface.
 
 - **Single-Player Replay Only**: Replays require single-player mode. Multiplayer and split-screen players can browse the gallery and capture natural-play auto-mementos, while a farmhand's Unlock All applies to the current session only.
 - **Current-State Catalog**: Both the catalog and replays use your current save state and currently active mod assets. Inactive Content Patcher `When` patches, main festival flows, overnight `FarmEvent` scenes, movie screenings, and pure C# custom events are not replayable (weddings are captured live as photo mementos rather than state-machine replayed).
@@ -269,7 +287,7 @@ dotnet run --project Checks/StardewGallery.Checks.csproj -c Release
 dotnet run --project PersistenceChecks/StardewGallery.PersistenceChecks.csproj -c Release
 ```
 
-On Windows, one command runs the build, both check suites, SMAPI runtime checks, and packaging: `pwsh tools/Verify-Local.ps1 -GamePath "<game folder>"`. See the [2.14.0 validation record](docs/RELEASE_2.14.0_ACCEPTANCE.md) for test coverage and known limitations.
+On Windows, run `pwsh tools/Verify-Local.ps1 -GamePath "<game folder>"` for the build, both check suites, SMAPI runtime checks and packaging. See the [2.15.1 validation record](docs/RELEASE_2.15.1_ACCEPTANCE.md) for coverage and limitations.
 
 ### License
 

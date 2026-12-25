@@ -22,7 +22,8 @@ internal sealed partial class ReplayCoordinator(IMonitor monitor, IModHelper hel
     private string? targetLocationName;
     private bool restorePlayerApplied;
     private int speedMultiplier = 1;
-    private int dialogueAutoTicks;
+    internal bool AutoRead => director?.Mode == DirectorMode.Cinema || autoAdvanceDialogue?.Invoke() == true;
+    internal string? AnswerReason => cinema?.Waiting == true ? cinema.Reason : null;
     private Event? activeReplayEvent;
     private GameLocation? replayEventLocation;
     private ReplaySceneEnvironmentScope? environmentScope;
@@ -77,6 +78,10 @@ internal sealed partial class ReplayCoordinator(IMonitor monitor, IModHelper hel
     internal bool BlocksSaving => IsActive || failSafeRunning;
     internal Func<bool> UseVanillaPortraits { get; init; } = () => false;
     internal ReplayPortraits Portraits { get; } = new(monitor);
+    internal CinemaPresentation? Presentation { get; set; }
+    internal bool CinemaEnabled => IsActive && !restoring && Presentation?.Settings.Enabled(IsDirector) == true;
+    internal bool CinemaCanSkip => CinemaEnabled && !IsDirector && !skipped && !scenePaused
+        && PlayingEvent is { skippable: true };
     internal bool OwnsEvent(Event? value) => IsActive && value is not null && ReferenceEquals(value, activeReplayEvent);
     internal Event? PlayingEvent => IsActive && observed && !restoring && ReferenceEquals(Game1.CurrentEvent, activeReplayEvent) ? activeReplayEvent : null;
     internal ReplayForkOption? ForkOverride => forkOverride;
@@ -138,7 +143,6 @@ internal sealed partial class ReplayCoordinator(IMonitor monitor, IModHelper hel
             snapshot = ReplaySnapshot.Capture(Game1.getLocationFromName(playback.LocationName));
             forkOverride = selectedFork is { Mode: not ReplayForkMode.FollowSave } ? selectedFork : null;
             scenePaused = false;
-            dialogueAutoTicks = 0;
             staticMusicCue = EventMusicExtractor.ExtractCueId(
                 entry.Resolved,
                 raw => Event.ParseCommands(raw),
@@ -299,7 +303,6 @@ internal sealed partial class ReplayCoordinator(IMonitor monitor, IModHelper hel
             {
                 // Scenic pause freezes event/dialogue progression and must never count toward timeouts.
                 quietTicks = 0;
-                dialogueAutoTicks = 0;
                 return;
             }
             scenePaused = false;
@@ -329,16 +332,18 @@ internal sealed partial class ReplayCoordinator(IMonitor monitor, IModHelper hel
                 Trace($"已观察到事件实际开始：地点={Game1.currentLocation?.NameOrUniqueName}，事件={eventId}。");
                 if (Game1.currentLocation is GameLocation current)
                     Trace($"回放地图诊断：实际地点={current.NameOrUniqueName}，地图={current.mapPath.Value}，尺寸={current.Map.Layers[0].LayerWidth}x{current.Map.Layers[0].LayerHeight}，玩家地块={Game1.player.Tile}，房屋等级={Game1.player.HouseUpgradeLevel}。");
+                Presentation?.Begin(Game1.CurrentEvent);
                 WriteDiagnostics("started");
             }
             observed = true;
+            Presentation?.Tick();
+            if (Presentation?.TakeDiagnosticRequest() == true) WriteDiagnostics("cinema");
             if (activeReplayEvent is not null && Game1.currentLocation is GameLocation activeLocation
                 && ReferenceEquals(activeLocation.currentEvent, activeReplayEvent))
                 replayEventLocation = activeLocation;
             CollectAnswers();
             quietTicks = 0;
-            if (director?.Mode == DirectorMode.Cinema) UpdateCinema();
-            else UpdateAutoAdvance();
+            UpdateCinema();
             if (ticks is 120 or 300 or 600)
                 LogPlaybackProgress();
             return;
@@ -363,7 +368,6 @@ internal sealed partial class ReplayCoordinator(IMonitor monitor, IModHelper hel
         {
             Trace($"开始恢复回放前状态：事件={eventId}，实际开始={observed}。");
             scenePaused = false;
-            dialogueAutoTicks = 0;
             if (observed || skipped)
             {
                 CollectAnswers();
@@ -518,6 +522,7 @@ internal sealed partial class ReplayCoordinator(IMonitor monitor, IModHelper hel
 
     private void Clear(bool restoreScopes = true)
     {
+        Presentation?.Reset();
         ResetDirector();
         ReplaySceneEnvironmentScope? environment = environmentScope;
         environmentScope = null;
@@ -533,7 +538,6 @@ internal sealed partial class ReplayCoordinator(IMonitor monitor, IModHelper hel
         targetLocationName = null;
         restorePlayerApplied = false;
         speedMultiplier = 1;
-        dialogueAutoTicks = 0;
         activeReplayEvent = null;
         replayEventLocation = null;
         forkOverride = null;
@@ -582,9 +586,9 @@ internal sealed partial class ReplayCoordinator(IMonitor monitor, IModHelper hel
     {
         if (!IsActive || restoring)
             return;
-        cinema?.Reset();
         speedMultiplier = ReplayLifecycleRules.NextSpeed(speedMultiplier);
-        dialogueAutoTicks = 0;
+        Presentation?.Decision("speed-" + speedMultiplier);
+        lastDecision = null;
         Game1.playSound("smallSelect");
         Trace($"回放速度切换为 {speedMultiplier}x：事件={eventId}，当前有效={EffectiveSpeedMultiplier}x，遮罩={Game1.fadeToBlackAlpha:0.00}，换图={Game1.locationRequest is not null}，菜单={Game1.activeClickableMenu?.GetType().Name ?? "无"}。");
     }
@@ -599,7 +603,8 @@ internal sealed partial class ReplayCoordinator(IMonitor monitor, IModHelper hel
             if (!scenePaused)
                 return false;
             scenePaused = false;
-            dialogueAutoTicks = 0;
+            pauseReason = lastDecision = null;
+            Presentation?.Decision("resume");
             Game1.playSound("smallSelect");
             Trace($"退出定格观景模式：事件={eventId}。");
             return true;
@@ -610,8 +615,10 @@ internal sealed partial class ReplayCoordinator(IMonitor monitor, IModHelper hel
             return false;
 
         scenePaused = true;
-        cinema?.Reset();
-        dialogueAutoTicks = 0;
+        cinema?.Suspend();
+        pauseReason = "freeze";
+        Presentation?.Decision("paused-freeze");
+        WriteDiagnostics("freeze");
         Game1.playSound("smallSelect");
         Trace($"进入定格观景模式：事件={eventId}。");
         return true;
@@ -636,28 +643,6 @@ internal sealed partial class ReplayCoordinator(IMonitor monitor, IModHelper hel
             Trace($"已临时移除本事件内联 $q/$r 回答记录 {masked} 项（回放结束由快照恢复）。");
     }
 
-    private void UpdateAutoAdvance()
-    {
-        if (autoAdvanceDialogue?.Invoke() != true
-            || EffectiveSpeedMultiplier <= 1
-            || Game1.activeClickableMenu is not StardewValley.Menus.DialogueBox dialogue
-            || ReplaySpeedPatches.IsChoice(dialogue)
-            || dialogue.transitioning
-            || dialogue.getCurrentString() is not { } currentString
-            || dialogue.characterIndexInDialogue < currentString.Length - 1
-            || dialogue.safetyTimer > 0)
-        {
-            dialogueAutoTicks = 0;
-            return;
-        }
-
-        if (++dialogueAutoTicks < (speedMultiplier == 4 ? 12 : 20))
-            return;
-
-        dialogueAutoTicks = 0;
-        dialogue.receiveLeftClick(Game1.getMouseX(true), Game1.getMouseY(true));
-    }
-
     private void LogPlaybackProgress()
     {
         Event? current = Game1.CurrentEvent;
@@ -665,6 +650,9 @@ internal sealed partial class ReplayCoordinator(IMonitor monitor, IModHelper hel
         string command = current is not null && commandIndex >= 0 && commandIndex < current.eventCommands.Length
             ? current.eventCommands[commandIndex]
             : "<none>";
+        // Commands may contain the full line, response text, tokens or player data.
+        int separator = command.IndexOfAny([' ', '\t', '\r', '\n']);
+        if (separator >= 0) command = command[..separator];
         Trace($"回放进度诊断：目标地点={targetLocationName}，实际地点={Game1.currentLocation?.NameOrUniqueName}，事件={eventId}，帧={ticks}，命令={commandIndex}:{command}，玩家地块={Game1.player.Tile}，镜头=({Game1.viewport.X},{Game1.viewport.Y})，淡出={Game1.fadeToBlack || Game1.globalFade}。");
         WriteDiagnostics("progress", commandIndex, command);
     }
@@ -679,6 +667,16 @@ internal sealed partial class ReplayCoordinator(IMonitor monitor, IModHelper hel
     {
         if (!debugDiagnostics())
             return;
+        if (commandIndex < 0 && PlayingEvent is { } playing)
+        {
+            commandIndex = playing.CurrentCommand;
+            if ((uint)commandIndex < playing.eventCommands.Length)
+            {
+                var raw = playing.eventCommands[commandIndex];
+                int end = raw.IndexOfAny([' ', '\t', '\r', '\n']);
+                command = end >= 0 ? raw[..end] : raw;
+            }
+        }
         GalleryDiagnostics.Write("replay-latest.json", new
         {
             Timestamp = DateTimeOffset.Now,
@@ -691,9 +689,12 @@ internal sealed partial class ReplayCoordinator(IMonitor monitor, IModHelper hel
             Viewport = new { Game1.viewport.X, Game1.viewport.Y },
             FadeAlpha = Game1.fadeToBlackAlpha,
             LocationPending = Game1.locationRequest is not null,
-            SelectedSpeed = speedMultiplier,
+            SelectedSpeed = speedMultiplier, Mode = director?.Mode.ToString() ?? "Single",
+            AutoRead, AutoAdvanceDialogue = autoAdvanceDialogue?.Invoke(), Automation = cinema?.Diagnostics,
+            Pause = pauseReason,
             EffectiveSpeed = EffectiveSpeedMultiplier,
             Menu = Game1.activeClickableMenu?.GetType().Name,
+            Cinema = Presentation?.Diagnostics,
             CommandIndex = commandIndex,
             Command = command
         }, monitor);

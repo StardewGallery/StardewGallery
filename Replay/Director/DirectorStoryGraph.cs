@@ -270,7 +270,7 @@ internal sealed class DirectorStoryGraph
             }
             foreach (var prompt in node.Choices.Prompts)
             {
-                var selected = act.Choices.FirstOrDefault(prompt.Valid);
+                var selected = node.Choices.Preset(act, prompt);
                 foreach (var f in prompt.Options.SelectMany(o => o.Writes).Distinct())
                     if (selected == null) known.Remove(f);
                     else known[f] = prompt.Options[selected.Option].Writes.Contains(f);

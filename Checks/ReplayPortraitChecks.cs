@@ -133,9 +133,10 @@ internal static class ReplayPortraitChecks
 
         Dictionary<string, string> defaultDoc = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(
             File.ReadAllText(Path.Combine(i18nDir, "default.json")))!;
-        const int expectedKeys = 687 + 95;
+        const int expectedKeys = 687 + 106 + 101;
+        Check(defaultDoc.Keys.Count(k => k.StartsWith("cinema.", StringComparison.Ordinal)) == 101, "cinema labels");
         Check(defaultDoc.Count == expectedKeys, $"default.json contains expected {expectedKeys} keys (actual {defaultDoc.Count})");
-        Check(defaultDoc.Keys.Count(k => k.StartsWith("director.", StringComparison.Ordinal)) == 95, "director labels");
+        Check(defaultDoc.Keys.Count(k => k.StartsWith("director.", StringComparison.Ordinal)) == 106, "director labels");
 
         string[] requiredKeys =
         [
@@ -165,7 +166,10 @@ internal static class ReplayPortraitChecks
             "config.hide-replay-controls.name",
             "config.hide-replay-controls.tooltip",
             "config.auto-dialogue.name",
-            "config.auto-dialogue.tooltip"
+            "config.auto-dialogue.tooltip",
+            "cinema.motion", "cinema.value.Fade", "cinema.value.Word", "cinema.value.Typewriter", "cinema.value.Instant",
+            "cinema.advanced", "cinema.inherit", "cinema.buffer", "cinema.bars-conflict", "cinema.dialogue-conflict",
+            "director.preset-count", "director.to-cinema", "director.to-interactive", "director.answering", "director.changed"
         ];
         string[] removedKeys =
         [
@@ -204,6 +208,13 @@ internal static class ReplayPortraitChecks
             Check(doc.Count == expectedKeys, $"{fileName} contains {expectedKeys} keys (actual {doc.Count})");
             Check(doc.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(defaultDoc.Keys),
                 $"{fileName} keys match default.json");
+            foreach (var (key, source) in defaultDoc)
+            {
+                static string[] Tokens(string value) => System.Text.RegularExpressions.Regex.Matches(value, @"\{\{[^}]+\}\}")
+                    .Select(m => m.Value).OrderBy(s => s, StringComparer.Ordinal).ToArray();
+                Check(!string.IsNullOrWhiteSpace(doc[key]) && Tokens(source).SequenceEqual(Tokens(doc[key])),
+                    $"{fileName} translation and placeholders for {key}");
+            }
             foreach (string key in requiredKeys)
                 Check(doc.TryGetValue(key, out string? val) && !string.IsNullOrWhiteSpace(val),
                     $"{fileName} contains non-empty key {key}");

@@ -20,6 +20,10 @@
 
 ## Runtime dependencies / 运行时依赖
 
+The cinema design references Gleb Zhynko’s Dialogue Box Redesign and Event Black Bars (0BSD). Their source, assets and binaries are not included. Optional interoperability with Dialogue UI Unboxed, Cinematic Events and QingGo.BilingualText uses the player’s installed mods.
+
+影院界面设计参考了 Gleb Zhynko 的 Dialogue Box Redesign 和 Event Black Bars（0BSD）。本项目不分发其源码、素材或程序。Dialogue UI Unboxed、Cinematic Events 和 QingGo.BilingualText 兼容功能使用玩家自行安装的模组。
+
 This build uses the game and SMAPI libraries installed by the player and does not bundle third-party runtime libraries. The retired history database and its SQLite dependencies have been removed. Existing player databases are left untouched.
 
 本版引用玩家已安装的游戏和 SMAPI 程序库，不捆绑第三方运行时库。已删除停用历史数据库功能及其 SQLite 依赖，玩家已有数据库文件保持原样。

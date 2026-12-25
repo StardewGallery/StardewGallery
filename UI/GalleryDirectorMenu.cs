@@ -70,11 +70,10 @@ internal sealed partial class GalleryDirectorMenu : IClickableMenu, IGallerySear
     private string Credits(DirectorNode node)
     {
         string owners = string.Join(", ", node.Entry.Ownership.Owners.Select(o => view.Characters.Get(o.Name)));
-        string character = owners.Length == 0 ? D("ordinary") : owners;
-        if (node.Entry.Kind == StoryKind.Heart && node.Points > 0)
-            character += "  " + T("condition.hearts-value", new { hearts = (int)Math.Ceiling(node.Points / 250d) });
-        return character + GalleryDrawing.TextSeparator + view.Locations.Get(node.Entry.LocationName);
+        return owners.Length == 0 ? D("ordinary") : owners;
     }
+
+    private string PromptTip => D(Script.Mode == DirectorMode.Interactive ? "prompt-tip" : "cinema-presets");
 
     private string? Reason(DirectorNode? node)
     {
@@ -145,7 +144,7 @@ internal sealed partial class GalleryDirectorMenu : IClickableMenu, IGallerySear
         {
             bool versions = current.Choices.Versions.Count > 0;
             var chosen = current.Choices.Version(active.VersionKey);
-            bool stale = active.VersionKey != null && chosen == null || active.Choices.Any(c => !current.Choices.Prompts.Any(p => p.Valid(c)));
+            bool stale = current.Choices.HasInvalid(active);
             if (versions || stale)
                 Add(20, new(882, 444, 366, 48), stale ? D("stale") : VersionLabel(chosen), () => Open(DirectorPanel.Version),
                     Skin.Dropdown, D("version-tip"));
@@ -153,9 +152,12 @@ internal sealed partial class GalleryDirectorMenu : IClickableMenu, IGallerySear
                 versions ? () => Open(DirectorPanel.Extra) : () => Duplicate(active));
             if (current.Choices.Prompts.Count > 0)
             {
-                int set = active.Choices.Count(c => current.Choices.Prompts.Any(p => p.Valid(c)));
+                int set = current.Choices.ValidPresetCount(active);
+                int invalid = active.Choices.Select(c => c.Prompt).Distinct().Count() - set;
+                int unset = current.Choices.Prompts.Count(p => !active.Choices.Any(c => c.Prompt == p.Key));
+                string counts = D("preset-count", new { set, unset, invalid });
                 Add(22, new(882, 505, 368, 48), D("prompts", new { set, count = current.Choices.Prompts.Count }),
-                    () => Open(DirectorPanel.Questions), Skin.Dropdown, D("prompt-tip"));
+                    () => Open(DirectorPanel.Questions), Skin.Dropdown, counts + "\n" + PromptTip);
             }
             if (Preset(current) != null && Script.Order == DirectorOrder.Story)
                 Add(23, new(1260, 505, 246, 48), D("preset"), ApplyPreset, tip: D("preset-tip"));

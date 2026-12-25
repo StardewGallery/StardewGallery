@@ -42,6 +42,7 @@ internal sealed partial class ModEntry : Mod
         try
         {
             Config = helper.ReadConfig<ModConfig>();
+            Config.NormalizeCinema();
         }
         catch (Exception error)
         {
@@ -108,6 +109,8 @@ internal sealed partial class ModEntry : Mod
             () => Config.EnableOrdinaryEventReplay, () => unlockAll.Value, () => Config.ShowRollbackWarning,
             entry => Game1.player is not null && (catalog.Current ?? catalog.Get()).IsParallelBranchUnlocked(entry, Game1.player.eventsSeen)) { Catalog = catalog };
         appearance = new CharacterAppearance(helper.GameContent, helper.ModRegistry, Monitor, helper.ModContent.Load<Texture2D>("assets/GalleryTabIcon-640x490.png"));
+        replay.Presentation = new CinemaPresentation(helper, Monitor, replay, () => Config, appearance, eventDefinitions);
+        CinemaMenuFactory.Install(helper.ModRegistry.ModID, replay.Presentation, Monitor);
         // Custom names and favorites are shared by every save and screen on this computer, so all pages use one store.
         string userDataPath = Path.Combine(helper.DirectoryPath, "user-data");
         chronicles = new(() => new StoryChronicleObserver(Path.Combine(userDataPath, "chronicles"),
@@ -202,6 +205,12 @@ internal sealed partial class ModEntry : Mod
                 scenicRenderer.Invalidate();
         };
         helper.Events.Input.ButtonPressed += OnButtonPressed;
+        helper.Events.Input.MouseWheelScrolled += (_, e) =>
+        {
+            if (e.Delta != 0 && replay.DirectorControls && !replay.IsScenePaused
+                && Game1.activeClickableMenu is DialogueBox { isQuestion: true } box && box.GetChildMenu() == null)
+                replay.PlayerTakesOver();
+        };
         helper.Events.GameLoop.UpdateTicking += (_, _) => GalleryTyping.Update(typingKeys.Value,
             Game1.activeClickableMenu as IGallerySearchMenu, GalleryTyping.PressedKeys, GalleryTyping.Clipboard);
         var frames = new GalleryFrameProbe(Monitor, () => Config.DebugDiagnostics);
@@ -211,6 +220,11 @@ internal sealed partial class ModEntry : Mod
         helper.Events.Display.RenderedActiveMenu += (_, _) => frames.EndDraw();
         helper.Events.Display.RenderedActiveMenu += OnRenderedActiveMenu;
         helper.Events.Display.RenderedStep += OnTheaterOverlay;
+        helper.Events.Display.RenderingStep += (_, e) =>
+        {
+            if (e.Step == StardewValley.Mods.RenderSteps.HUD && !photos.Value.Pending)
+                replay.Presentation?.DrawBars(e.SpriteBatch);
+        };
         helper.Events.Display.RenderingWorld += (_, _) => photos.Value.PrepareCapture(ActiveCapturableEvent);
         helper.Events.Display.RenderedWorld += (_, e) => photos.Value.Capture(e.SpriteBatch, ActiveCapturableEvent);
         helper.Events.Display.WindowResized += (_, _) =>
@@ -319,9 +333,16 @@ internal sealed partial class ModEntry : Mod
         }
         bool galleryPressed = Config.GalleryKeys.JustPressed();
         bool hudVisible = TheaterControlsVisible;
+        if (e.Button == SButton.MouseLeft && hudVisible && replay.CinemaCanSkip
+            && CinemaHud.Skip.Contains(Game1.getMouseX(true), Game1.getMouseY(true)))
+        {
+            Helper.Input.Suppress(e.Button);
+            replay.PlayingEvent!.skipEvent();
+            return;
+        }
         if (replayService.ActiveIdentity is { } identity && replay.PlayingEvent is Event playing
             && (Config.ScreenshotKeys.JustPressed()
-                || e.Button == SButton.MouseLeft && hudVisible && GetScreenshotButton().Contains(Game1.getMouseX(true), Game1.getMouseY(true))))
+                || e.Button == SButton.MouseLeft && hudVisible && CameraBounds.Contains(Game1.getMouseX(true), Game1.getMouseY(true))))
         {
             theaterHud.Value.NotifyActivity();
             Helper.Input.SuppressActiveKeybinds(Config.ScreenshotKeys);
@@ -331,7 +352,7 @@ internal sealed partial class ModEntry : Mod
         }
         if (replay.PlayingEvent is not null
             && (Config.PauseSceneKeys.JustPressed()
-                || e.Button == SButton.MouseLeft && hudVisible && GetPauseSceneButton().Contains(Game1.getMouseX(true), Game1.getMouseY(true))))
+                || e.Button == SButton.MouseLeft && hudVisible && PauseBounds.Contains(Game1.getMouseX(true), Game1.getMouseY(true))))
         {
             theaterHud.Value.NotifyActivity();
             if (Config.PauseSceneKeys.JustPressed())
@@ -347,15 +368,21 @@ internal sealed partial class ModEntry : Mod
             replay.CycleSpeed();
             return;
         }
-        if (e.Button == SButton.MouseLeft && replay.IsActive && hudVisible && GetReplaySpeedButton().Contains(Game1.getMouseX(true), Game1.getMouseY(true)))
+        if (e.Button == SButton.MouseLeft && replay.IsActive && hudVisible && SpeedBounds.Contains(Game1.getMouseX(true), Game1.getMouseY(true)))
         {
             theaterHud.Value.NotifyActivity();
             Helper.Input.Suppress(e.Button);
             replay.CycleSpeed();
             return;
         }
+        if (Game1.activeClickableMenu is CinemaDialogueBox cinema && cinema.HandleButton(e.Button))
+        {
+            Helper.Input.Suppress(e.Button);
+            return;
+        }
         if (replay.IsDirector && e.Button is SButton.MouseLeft or SButton.MouseRight or SButton.ControllerA
-            or SButton.ControllerB or SButton.DPadUp or SButton.DPadDown or SButton.Up or SButton.Down
+            or SButton.ControllerB or SButton.DPadUp or SButton.DPadDown or SButton.LeftThumbstickUp or SButton.LeftThumbstickDown
+            or SButton.Up or SButton.Down
             or SButton.Enter or SButton.Space or SButton.Escape)
             replay.PlayerTakesOver();
         bool searchSelected = Game1.activeClickableMenu is IGallerySearchMenu { IsSearchSelected: true };
@@ -472,12 +499,13 @@ internal sealed partial class ModEntry : Mod
     private void OnRenderedActiveMenu(object? sender, RenderedActiveMenuEventArgs e)
     {
         if (replay.PlayingEvent is not null && !replay.ShouldHideSceneUi && !photos.Value.Pending
-            && Game1.activeClickableMenu is DialogueBox { isQuestion: true } dialogue && dialogue.GetChildMenu() == null
+            && Game1.activeClickableMenu is DialogueBox dialogue && dialogue.GetChildMenu() == null
+            && dialogue is not CinemaDialogueBox { Presenting: true }
             && !dialogue.transitioning && dialogue.safetyTimer <= 0
             && dialogue.characterIndexInDialogue >= (dialogue.getCurrentString()?.Length ?? 0) - 1)
         {
             replay.ObserveDirectorChoices(dialogue);
-            DrawChoiceHints(e.SpriteBatch, dialogue);
+            if (dialogue.isQuestion) DrawChoiceHints(e.SpriteBatch, dialogue);
         }
         if (IsCollectionsPageOpen())
         {
@@ -813,7 +841,11 @@ internal sealed partial class ModEntry : Mod
             return;
         }
 
-        gmcm.Register(ModManifest, () => Config = new ModConfig(), () => Helper.WriteConfig(Config));
+        gmcm.Register(ModManifest, () => Config = new ModConfig(), () =>
+        {
+            Config.NormalizeCinema();
+            Helper.WriteConfig(Config);
+        });
         gmcm.AddTextOption(ModManifest, () => Config.ScenicRotationMode, value => Config.ScenicRotationMode = value,
             () => Helper.Translation.Get("config.scenic-mode.name"), () => Helper.Translation.Get("config.scenic-mode.tooltip"),
             ScenicWindowRules.Modes, value => Helper.Translation.Get("config.scenic-mode." + (value switch
@@ -854,6 +886,7 @@ internal sealed partial class ModEntry : Mod
         gmcm.AddBoolOption(ModManifest, () => Config.DebugDiagnostics, value => { Config.DebugDiagnostics = value; catalog.Invalidate(); },
             () => Helper.Translation.Get("config.debug.name"),
             () => Helper.Translation.Get("config.debug.tooltip", new { path = GalleryDiagnostics.DirectoryPath }));
+        RegisterCinemaConfig(gmcm);
         Monitor.Log("GMCM 配置已注册。", LogLevel.Debug);
     }
 

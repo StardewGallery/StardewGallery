@@ -253,13 +253,13 @@ internal static class DirectorRuntimeChecks
             Field(coordinator, "directorStage", Enum.Parse(stageType, "Playing"));
             Field(coordinator, "cinema", responder);
             ReplayStage2Checks.ObserveMenu = () => Invoke(coordinator, "ObserveDirectorChoices", box);
-            void Tick(int n, bool render = true)
+            void Tick(int n, bool render = true, string mode = "Cinema", int speed = 4, bool single = false)
             {
-                cinema.GetType().GetProperty("Mode", Flags)!.SetValue(cinema, Enum.Parse(TypeOf("DirectorMode"), "Cinema"));
+                cinema.GetType().GetProperty("Mode", Flags)!.SetValue(cinema, Enum.Parse(TypeOf("DirectorMode"), mode));
                 Field(coordinator, "director", cinema);
                 for (int i = 0; i < n; i++)
                 {
-                    Invoke(responder, "Update", cinema, playing, box, 4);
+                    Invoke(responder, "Update", single ? null : cinema, playing, box, speed);
                     if (!render) continue;
                     menuField.SetValue(null, box);
                     Game1.currentLocation.currentEvent = playing;
@@ -271,11 +271,13 @@ internal static class DirectorRuntimeChecks
                     }
                 }
             }
-            Tick(50, render: false);
+            Tick(119, render: false);
+            Check(clicks() == initial && !(bool)Get(responder, "Waiting"), "allow delayed first highlight");
+            Tick(1, render: false);
             Check(clicks() == initial && (bool)Get(responder, "Waiting"), "no rendered preselection hands control to the player");
             Invoke(responder, "Reset");
             box.responseCC[1].bounds = new Rectangle(-10000, -10000, 1, 1);
-            Tick(50);
+            Tick(120);
             Check(clicks() == initial && (bool)Get(responder, "Waiting"), "scrolled-out bubble choices cannot be submitted");
             Invoke(responder, "Reset");
             LayoutRows();
@@ -338,6 +340,47 @@ internal static class DirectorRuntimeChecks
             Tick(90);
             Check(clicks() == initial + 5 && !(bool)Get(responder, "Waiting"),
                 "stale NPC responses do not block the reply or request a second answer");
+            // 1× uses the same clock for single scenes and interactive playlists. No click before first draw.
+            int count = clicks();
+            foreach (bool single in new[] { false, true })
+            {
+                Invoke(responder, "Reset");
+                responder.GetType().GetProperty("AutoRead", Flags)!.SetValue(responder, false);
+                Tick(500, mode: "Interactive", speed: 1, single: single);
+                Check(clicks() == count, "opt-out stays manual at normal speed");
+                Invoke(responder, "Reset");
+                responder.GetType().GetProperty("AutoRead", Flags)!.SetValue(responder, true);
+                Tick(500, render: false, mode: "Interactive", speed: 1, single: single);
+                Check(clicks() == count, "unseen 1x pages never advance");
+                Tick(88, mode: "Interactive", speed: 1, single: single);
+                Check(clicks() == count, "normal speed preserves the minimum reading time");
+                Tick(500, mode: "Interactive", speed: 1, single: single);
+                Check(clicks() == ++count, "1x advances once without changing speed");
+            }
+            responder.GetType().GetProperty("AutoRead", Flags)!.SetValue(responder, false);
+            box.characterDialogue = new Dialogue(speaker, null, args(playing.eventCommands[0])[2]);
+            box.responses = box.characterDialogue.getResponseOptions().ToArray();
+            box.isQuestion = true;
+            box.selectedResponse = -1;
+            LayoutRows();
+            Invoke(responder, "Reset");
+            Tick(25, mode: "Interactive", speed: 1);
+            Invoke(responder, "Suspend");
+            Tick(25, mode: "Interactive", speed: 2);
+            Check(clicks() == count && (int)Invoke(responder, "HighlightFor", box) == 3, "resuming rechecks visibility without cancelling the preset");
+            Invoke(responder, "Cancel", box);
+            Invoke(responder, "Restart");
+            Tick(90, mode: "Interactive", speed: 4);
+            Check(clicks() == count && (bool)Get(responder, "Waiting"), "mode and speed changes keep player takeover");
+            Invoke(responder, "Reset");
+            Tick(4, mode: "Interactive", speed: 1);
+            Tick(125, render: false, mode: "Interactive", speed: 1);
+            Check(clicks() == count && (bool)Get(responder, "Waiting"), "one initial draw does not prove sustained visibility");
+            Invoke(responder, "Reset");
+            Tick(48, mode: "Interactive", speed: 1);
+            Check(clicks() == count, "requires 48 visible ticks after first draw");
+            Tick(1, mode: "Interactive", speed: 1);
+            Check(clicks() == count + 1 && box.selectedResponse == 3, "interactive preset commits even with auto-read off at 1x");
             ReplayStage2Checks.ObserveMenu = null;
             Field(coordinator, "activeReplayEvent", null);
             Field(coordinator, "observed", false);

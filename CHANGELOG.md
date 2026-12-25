@@ -1,5 +1,23 @@
 # Changelog / 更新日志
 
+## 2.15.1 - 2026-12-25 - Cinema presentation / 沉浸式电影放映
+
+本次公开版包含 2.15.0 本地构建中的全部影院功能。 / This release includes all cinema features from the local 2.15.0 build.
+
+- 修复单幕和互动连播在 1× 下无法自动继续的问题。两种导演模式都执行明确预选，按题检查签名、可见性和玩家接管，失效时说明原因。
+- 字幕默认整句淡入，支持即时、逐词、逐字及双语同步计时。镜头缩放时保持界面稳定，Cinematic Events 换人缓冲可调。
+- GMCM 新增动画、阅读节奏和镜头兼容设置。高级配色按用途分组，可预览、调整 RGB 或恢复主题色。保留原配置和导演剧本。
+- Fixed 1× dialogue auto-advance for single scenes and Interactive shows. Both Director modes honor explicit presets, verify visibility and explain when manual input is needed.
+- Captions now fade in together by default. Instant, word and typewriter modes are available. Bilingual lines share a reading clock. The layout stays steady during camera zooms, with an optional speaker-change delay for Cinematic Events.
+- GMCM groups colors by purpose, shows effective colors and offers RGB editing, preview and theme reset. Existing settings and scripts carry over.
+
+## 2.15.0 - 2026-12-18 - Local build / 本地构建
+
+- 导演互动和自动连播默认使用影院外观，单幕默认经典。GMCM 分别控制入口、对白接管、画幅、自动或固定字号、两组发言者标识、主题与分项配色。
+- 影院对白支持分段推进、同页双语和胶囊选项。极简顶栏、章节卡、婚礼留念和定格抓拍沿用原有回放保护。可关闭影院对白，继续使用原有气泡或游戏界面。
+- Interactive and automatic Director shows now use cinema by default. Single replays keep classic presentation. GMCM offers independent switches, framing, automatic or fixed sizing, speaker markers, themes and color overrides.
+- Cinema adds segmented captions, same-page bilingual pairs, response buttons, a compact control strip and chapter and wedding cards. Existing replay protections remain active. Turning cinema dialogue off restores the usual dialogue interface.
+
 ## 2.14.0 - 2026-12-17 - Director Mode & Replay Compatibility / 导演模式与回放兼容
 
 - **电影黑边与控制栏**　修复 Cinematic Events 遮住导演按钮的问题。新增“开场隐藏剧场控制栏”，默认关闭。开启后每幕开场隐藏，鼠标移入任一组时同时显示，移开后延时淡出。单幕回放沿用右侧按钮，快捷键在隐藏时仍可用。

@@ -8,6 +8,10 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Replay/Cinema/CinemaSettings.cs" Link="Replay/Cinema/CinemaSettings.cs" />
+    <Compile Include="../Replay/Cinema/CinemaText.cs" Link="Replay/Cinema/CinemaText.cs" />
+    <Compile Include="../Replay/Cinema/CinemaReading.cs" Link="Replay/Cinema/CinemaReading.cs" />
+    <Compile Include="CinemaChecks.cs" />
     <Compile Include="../Screenshots/PhotoImageLayout.cs" Link="Screenshots/PhotoImageLayout.cs" />
     <Compile Include="../Screenshots/PolaroidCardLayout.cs" Link="Screenshots/PolaroidCardLayout.cs" />
     <Compile Include="JukeboxChecks.cs" />

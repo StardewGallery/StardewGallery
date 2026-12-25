@@ -67,6 +67,7 @@ internal static class ReplaySpeedChecks
             if (!Event.TryGetEventCommandHandler("jump", out _) || !Event.TryGetEventCommandHandler("showFrame", out _))
                 throw new InvalidOperationException("Native recursive command registration is missing from the fixture.");
             AccessTools.Method(patchesType, "Apply").Invoke(null, new[] { helper, coordinator });
+            CheckCinemaSites(mod, modId, helper, coordinator, scene);
 
             foreach ((int multiplier, int expectedMs) in new[] { (1, 16), (2, 32), (4, 64) })
             {
@@ -176,6 +177,8 @@ internal static class ReplaySpeedChecks
         }
         finally
         {
+            new Harmony(modId + ".Cinema").UnpatchAll(modId + ".Cinema");
+            new Harmony(modId + ".ReplaySpeed").UnpatchAll(modId + ".ReplaySpeed");
             production.UnpatchAll(production.Id);
             fixture.UnpatchAll(fixture.Id);
         }
@@ -183,6 +186,83 @@ internal static class ReplaySpeedChecks
         Console.WriteLine($"All {assertions} replay speed checks passed. No game launch, Mod.Entry, save access or installation.");
 
         void SetCoordinator(string name, object? value) => AccessTools.Field(coordinatorType, name).SetValue(coordinator, value);
+    }
+
+    private static void CheckCinemaSites(Assembly mod, string modId, IModHelper helper, object replay, Event scene)
+    {
+        Type factory = mod.GetType("StardewGallery.CinemaMenuFactory", true)!;
+        Type settings = mod.GetType("StardewGallery.ModConfig", true)!;
+        Type presenter = mod.GetType("StardewGallery.CinemaPresentation", true)!;
+        var config = Activator.CreateInstance(settings, nonPublic: true)!;
+        var get = System.Linq.Expressions.Expression.Lambda(typeof(Func<>).MakeGenericType(settings),
+            System.Linq.Expressions.Expression.Constant(config)).Compile();
+        var monitor = DispatchProxy.Create<IMonitor, AssemblyLoadProbeProxy>();
+        object service = Activator.CreateInstance(presenter, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+            null, [helper, monitor, replay, get, null, null], null)!;
+        var prop = AccessTools.Property(replay.GetType(), "Presentation");
+        prop.SetValue(replay, service);
+        bool Claims() => (bool)AccessTools.Property(presenter, "CanCreate").GetValue(service)!;
+        AccessTools.Method(factory, "Install").Invoke(null, [modId, service, monitor]);
+        var sites = ((string Name, Type[] Args)[])AccessTools.Field(factory, "Sites").GetValue(null)!;
+        Check(sites.Length == 7, "seven game dialogue entry points");
+        foreach (var site in sites)
+        {
+            var method = AccessTools.DeclaredMethod(typeof(Game1), site.Name, site.Args);
+            var calls = PatchProcessor.GetCurrentInstructions(method);
+            Check(calls.Count(i => i.operand is MethodInfo info && info.DeclaringType == factory && info.Name == "Create") == 1
+                && !calls.Any(i => i.operand is ConstructorInfo ctor && ctor.DeclaringType == typeof(DialogueBox)),
+                $"one conditional factory call in {method}");
+        }
+        foreach (string name in new[] { "draw", "drawBox", "drawPortrait" })
+            foreach (var method in AccessTools.GetDeclaredMethods(typeof(DialogueBox)).Where(m => m.Name == name))
+                Check(Harmony.GetPatchInfo(method)?.Owners.Any(o => o.StartsWith(modId, StringComparison.Ordinal)) != true,
+                    $"no replacing patch on {method}");
+        Check(!Claims(), "single replay defaults to the ordinary dialogue chain");
+        AccessTools.Property(settings, "SingleReplayCinemaEnabled").SetValue(config, true);
+        Check(Claims(), "owned single replay can opt into gallery dialogue");
+        AccessTools.Property(settings, "CinemaDialogueEnabled").SetValue(config, false);
+        Check(!Claims(), "turning off captions restores native factory");
+        AccessTools.Property(settings, "CinemaDialogueEnabled").SetValue(config, true);
+        Game1.currentLocation.currentEvent = null;
+        Check(!Claims(), "normal gameplay cannot claim the gallery dialogue");
+        Game1.currentLocation.currentEvent = scene;
+        AccessTools.Field(replay.GetType(), "restoring").SetValue(replay, true);
+        Check(!Claims(), "restoration cannot open a new cinema dialogue");
+        AccessTools.Field(replay.GetType(), "restoring").SetValue(replay, false);
+        scene.skippable = true;
+        var patches = mod.GetType("StardewGallery.ReplaySpeedPatches", true)!;
+        object?[] args = [scene, null];
+        AccessTools.Method(patches, "BeforeEventDrawAfterMap").Invoke(null, args);
+        Check(!scene.skippable && args[1] is true, "cinema hides the original skip control only in scope");
+        AccessTools.Method(patches, "AfterEventDrawAfterMap").Invoke(null, args);
+        Check(scene.skippable, "skip finalizer restores the original flag");
+        AccessTools.Field(presenter, "scene").SetValue(service, scene);
+        var identify = AccessTools.Method(presenter, "Identify");
+        (bool Portrait, bool Name) Marker(NPC? npc) => ((bool, bool))identify.Invoke(service, [npc])!;
+        static NPC Speaker(string id)
+        {
+            var actor = (NPC)FormatterServices.GetUninitializedObject(typeof(NPC));
+            GC.SuppressFinalize(actor);
+            var field = AccessTools.Field(typeof(Character), "name");
+            field.SetValue(actor, Activator.CreateInstance(field.FieldType));
+            actor.Name = id;
+            return actor;
+        }
+        var leah = Speaker("Leah");
+        var sam = Speaker("Sam");
+        scene.ReplaceAllCommands("Leah 5 2 3 Sam 8 3 2", "speak Leah \"Hello\"", "speak Leah \"Again\"", "end");
+        Check(Marker(null) == default && Marker(leah) == default && Marker(Speaker("Leah")) == default,
+            "silent actors, narration and duplicate identity do not label a solo line");
+        scene.ReplaceAllCommands("speak Leah \"Hello\"", "splitSpeak Sam \"Yes~No\"", "end");
+        Check(Marker(leah) == (true, false) && Marker(null) == default, "a new speaking branch switches to portrait while narration stays bare");
+        AccessTools.Method(presenter, "Reset").Invoke(service, null);
+        AccessTools.Field(presenter, "scene").SetValue(service, scene);
+        scene.ReplaceAllCommands("speak Leah \"Hello\"", "end");
+        Check(Marker(leah) == default && Marker(sam) == (true, false), "new act forgets old speakers and updates on a runtime speaker");
+        AccessTools.Property(settings, "CinemaMultipleSpeakers").SetValue(config, "Name");
+        Check(Marker(leah) == (false, true), "multi-speaker name shortcut never requests a portrait");
+        AccessTools.Method(presenter, "Reset").Invoke(service, null);
+        prop.SetValue(replay, null);
     }
 
     private static bool ObserveEventTime(GameTime time, ref bool __result)

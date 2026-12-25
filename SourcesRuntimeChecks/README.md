@@ -1,5 +1,7 @@
 # SMAPI runtime checks
 
+The replay speed checks also verify the seven conditional dialogue factories, ordinary gameplay and restoration gates, the absence of gallery patches on native dialogue drawing and restoration of the skip flag.
+
 This optional .NET 6 executable loads a built Gallery DLL next to the installed game and SMAPI 4.5.2 assemblies and runs isolated checks against real production code. It does not launch the game, write to the game directory, read saves or install the MOD. Build outputs remain under this directory's ignored `bin/` and `obj/` folders; no game assemblies are source artifacts or release contents.
 
 Run from the repository root with .NET SDK 8 and the .NET 6 runtime. Every mode takes the SMAPI-enabled game directory, a mode and the built mod DLL; build with the same `-p:GamePath`. Available modes: `--assembly`, `--replay`, `--replay-effects`, `--replay-weather`, `--replay-speed`, `--controller-input`, `--keyboard-input`, `--gallery-drafts`, `--conditions`, `--save-data`, `--stage2`, `--stage3`, `--stage4`, `--director`. `tools/Verify-Local.ps1` runs all 14 of them. Full commands are in `BUILDING.md`.
@@ -11,6 +13,10 @@ Run from the repository root with .NET SDK 8 and the .NET 6 runtime. Every mode 
 `--director` reads installed English and Simplified Chinese event dictionaries. It checks in-memory catalog JSON export with resolved branch scripts, route inference, dialogue matching, hand-offs, rewind, error recovery and the save guard with an in-memory farmer. Native dialogue clicks are intercepted to count submissions. The Stage 4 fixture verifies menu navigation and bounds. The isolated executable disables tiered JIT compilation to keep Harmony 2.2 detours stable during cleanup. This setting applies only to the test process.
 
 `--director` 从游戏内容目录只读加载英文与简体中文事件，在内存中验证含分支脚本的目录 JSON 导出，并用测试玩家检查分支、问题匹配、幕间恢复、回退、保护失败和禁存。点击以计数拦截，菜单导航及边界归在 `--stage4`。独立检查程序关闭分层编译，避免卸载 Harmony 2.2 补丁时的不稳定性。实机范围见[导演模式验收](../docs/DIRECTOR_MODE_ACCEPTANCE.md)。
+
+The 2.15.1 Director checks also cover 1× dialogue advancement, Interactive presets with auto-advance off, manual takeover, highlight visibility, timeout, reflow and duplicate submission protection. The runtime harness simulates draw acknowledgments. See the [client validation record](../docs/RELEASE_2.15.1_ACCEPTANCE.md) for the separate in-game tests.
+
+2.15.1 增加 1× 翻页、关闭自动翻页时执行互动预选、手动接管、可见性超时、重排与防重复提交等检查。运行时夹具模拟绘制确认，独立客户端测试见[本版验收记录](../docs/RELEASE_2.15.1_ACCEPTANCE.md)。
 
 ## Built DLL compatibility / 构建产物加载检查
 

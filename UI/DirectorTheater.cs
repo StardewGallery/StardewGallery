@@ -61,7 +61,7 @@ internal sealed partial class ModEntry
         if (button == SButton.MouseLeft && TheaterControlsVisible)
         {
             for (int i = 0; i < directorButtons.Length; i++)
-                if (DirectorButton(i).Contains(Game1.getMouseX(true), Game1.getMouseY(true)))
+                if ((replay.CinemaEnabled ? CinemaHud.Director(i) : DirectorButton(i)).Contains(Game1.getMouseX(true), Game1.getMouseY(true)))
                     action = directorButtons[i];
         }
         if (action == null) return false;
@@ -94,6 +94,12 @@ internal sealed partial class ModEntry
         }
         if (replay.IsScenePaused) return;
         int x = Game1.getMouseX(true), y = Game1.getMouseY(true);
+        if (replay.CinemaEnabled)
+        {
+            theaterHud.Value.UpdateCinema(playing, Config.HideReplayControlsOnStart, x, y,
+                CinemaHud.Top.Contains(x, y), Config.CinemaFadeHud);
+            return;
+        }
         theaterHud.Value.UpdateScene(playing, Config.HideReplayControlsOnStart, x, y,
             OverTheaterControls(x, y, replay.DirectorControls, replayService.ActiveIdentity != null));
     }
@@ -111,6 +117,11 @@ internal sealed partial class ModEntry
         if (opacity <= 0f && !replay.WaitingForAnswer && !replay.HighlightingAnswer) return;
         if (!GalleryUiSkin.IsLoaded)
             GalleryUiSkin.Load(path => Helper.ModContent.Load<Texture2D>(path), msg => Monitor.Log(msg, LogLevel.Warn));
+        if (replay.CinemaEnabled)
+        {
+            DrawCinemaHud(b, opacity);
+            return;
+        }
         if (opacity > 0f) DrawReplayControls(b, opacity);
         if (replay.DirectorControls && replay.Show is { } show) DrawDirectorControls(b, show, opacity);
         if (opacity > 0f && OverTheaterControls(Game1.getMouseX(true), Game1.getMouseY(true),
@@ -118,11 +129,32 @@ internal sealed partial class ModEntry
             Game1.game1.drawMouseCursor();
     }
 
+    private string AnswerStatus()
+    {
+        string key = replay.AnswerReason switch
+        {
+            null => "answering",
+            "takeover" => "takeover",
+            "no-preset" => "no-preset",
+            "hidden" => "hidden",
+            "changed" or "stale" => "changed",
+            _ => "unsupported"
+        };
+        return Helper.Translation.Get("director." + key);
+    }
+
+    private string PlaybackStatus(DirectorSession show) =>
+        Helper.Translation.Get(show.Mode == DirectorMode.Interactive ? "director.interactive" : "director.cinema")
+        + GalleryDrawing.TextSeparator + Helper.Translation.Get(replay.AutoRead ? "director.auto" : "director.manual");
+
     private void DrawDirectorControls(SpriteBatch b, DirectorSession show, float opacity)
     {
         Rectangle progress = DirectorButton(-1);
         if (opacity > 0)
         {
+            if (!replay.WaitingForAnswer && !replay.HighlightingAnswer)
+                GalleryUiSkin.DrawPill(b, new Point(18, progress.Bottom + 7), 32, PlaybackStatus(show),
+                    UiPill.Amber, maxWidth: Math.Min(520, Game1.uiViewport.Width - 36));
             GalleryUiSkin.DrawWoodButton(b, progress, $"{show.Number} / {replay.EstimatedTotal}", UiButtonState.Normal, opacity);
             string? tip = null;
             foreach (var action in directorButtons)
@@ -133,7 +165,7 @@ internal sealed partial class ModEntry
                 {
                     DirectorAction.Previous => "previous", DirectorAction.Next => "next",
                     DirectorAction.Stop => "stop", DirectorAction.Repeat => "repeat",
-                    _ => show.Mode == DirectorMode.Interactive ? "cinema" : "interactive"
+                    _ => show.Mode == DirectorMode.Interactive ? "to-cinema" : "to-interactive"
                 };
                 bool disabled = action == DirectorAction.Previous && !show.CanGoBack;
                 GalleryUiSkin.DrawWoodButton(b, r, Helper.Translation.Get("director." + key),
@@ -145,14 +177,15 @@ internal sealed partial class ModEntry
         }
         if (replay.WaitingForAnswer || replay.HighlightingAnswer)
             GalleryUiSkin.DrawPill(b, new Point(18, progress.Bottom + 7), 32,
-                Helper.Translation.Get(replay.WaitingForAnswer ? "director.wait" : "director.questions"),
-                UiPill.Amber, UiBadge.Branch);
+                AnswerStatus(),
+                UiPill.Amber, UiBadge.Branch, maxWidth: Math.Min(720, Game1.uiViewport.Width - 36));
     }
 
     private void DrawInterlude(SpriteBatch b, DirectorSession show)
     {
         int w = Game1.uiViewport.Width, h = Game1.uiViewport.Height;
-        b.Draw(Game1.fadeToBlackRect, new Rectangle(0, 0, w, h), new Color(30, 16, 13) * .96f);
+        if (!replay.CinemaEnabled)
+            b.Draw(Game1.fadeToBlackRect, new Rectangle(0, 0, w, h), new Color(30, 16, 13) * .96f);
         int panelWidth = Math.Min(830, w - 42), panelHeight = Math.Min(265, h - 52);
         string title = application.Value.DirectorTitle(show.Node, show.Script.Character);
         string line = Helper.Translation.Get("director.act", new { number = $"{show.Number} / {replay.EstimatedTotal}" });
@@ -177,6 +210,14 @@ internal sealed partial class ModEntry
                     new { year = date.Year, season = Helper.Translation.Get("season." + date.Season), day = date.DayOfMonth })
                     : Helper.Translation.Get("wedding.album-card");
             }
+        }
+        if (replay.CinemaEnabled)
+        {
+            string tip = Helper.Translation.Get("director.card-tip");
+            if (photo == null && (show.SkippedRoutes > 0 || show.Unavailable > 0))
+                tip = Helper.Translation.Get("director.skipped", new { count = show.SkippedRoutes + show.Unavailable }) + GalleryDrawing.TextSeparator + tip;
+            DrawCinemaCard(b, replay.Presentation!.Paint, new(0, 0, w, h), line, title, tip, photo, replay.InterludeOpacity);
+            return;
         }
         var panel = new Rectangle((w - panelWidth) / 2, (h - panelHeight) / 2, panelWidth, panelHeight);
         StardewValley.Menus.IClickableMenu.drawTextureBox(b, panel.X, panel.Y, panel.Width, panel.Height, Color.White);

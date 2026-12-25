@@ -151,7 +151,7 @@ internal sealed partial class GalleryDirectorMenu
     {
         if (Act == null || Node == null) { ClosePanel(); return; }
         var updated = Act with { VersionKey = choice?.Key,
-            Choices = Act.Choices.Where(c => Node.Choices.Prompts.Any(p => p.Valid(c))).ToArray() };
+            Choices = Node.Choices.Prompts.Select(q => q.Preset(Act)).OfType<DirectorSelection>().ToArray() };
         if (Panel == DirectorPanel.Extra) Duplicate(updated);
         else { ClosePanel(); Change(Script.Replace(updated)); }
     }
@@ -245,7 +245,7 @@ internal sealed partial class GalleryDirectorMenu
                 break;
             case DirectorPanel.Questions:
                 panelTitle = D("questions");
-                panelNote = D("prompt-tip");
+                panelNote = PromptTip;
                 if (Node == null) break;
                 yield return new(D(draft.AllQuestions ? "key-only" : "all-prompts"), () =>
                 {
@@ -258,11 +258,12 @@ internal sealed partial class GalleryDirectorMenu
                 foreach (var q in all.Where(p => !hasKeys || draft.AllQuestions || p.Impact != DirectorImpact.Ordinary))
                 {
                     string lead = D(q.Impact switch { DirectorImpact.Later => "later", DirectorImpact.Local => "local", _ => "minor" });
-                    var selected = Act!.Choices.FirstOrDefault(c => c.Prompt == q.Key);
-                    string answer = selected == null ? D("ask") : q.Valid(selected) ? q.Options[selected.Option].Text : D("stale");
+                    var selected = Node.Choices.Preset(Act!, q);
+                    string answer = selected != null ? q.Options[selected.Option].Text
+                        : Act!.Choices.Any(c => c.Prompt == q.Key) ? D("stale") : D("ask");
                     string prompt = q.Text.Length > 0 ? q.Text : string.Join(" / ", q.Options.Select(o => o.Text));
                     yield return new(lead + "   " + answer + GalleryDrawing.TextSeparator + prompt,
-                        () => PromptFor(q), prompt + "\n" + answer, selected != null && q.Valid(selected));
+                        () => PromptFor(q), prompt + "\n" + answer, selected != null);
                 }
                 break;
             case DirectorPanel.Answers:
@@ -270,7 +271,7 @@ internal sealed partial class GalleryDirectorMenu
                 var promptForAct = Node?.Choices.Prompts.FirstOrDefault(q => q.Key == draft.PromptKey);
                 if (promptForAct == null) { panelNote = D("stale"); break; }
                 panelNote = promptForAct.Text;
-                var set = Act!.Choices.FirstOrDefault(c => promptForAct.Valid(c));
+                var set = Node!.Choices.Preset(Act!, promptForAct);
                 yield return new(D("ask"), () => SetAnswer(promptForAct, null), Active: set == null);
                 int original = promptForAct.Original(Game1.player.dialogueQuestionsAnswered.ToHashSet(StringComparer.Ordinal),
                     Game1.player.mailReceived.ToHashSet(StringComparer.Ordinal));

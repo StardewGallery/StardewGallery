@@ -128,8 +128,15 @@ internal sealed class DirectorSession(DirectorScript script, DirectorStoryGraph 
     internal int SkippedRoutes { get; private set; }
     internal int Unavailable { get; private set; }
     internal int Generation { get; private set; }
-    internal bool HasStaleSelection => Act.VersionKey is not null && Version == null
-        || Act.Choices.Any(c => !Node.Choices.Prompts.Any(p => p.Valid(c)));
+    internal bool VersionMismatch => Node.Choices.VersionMismatch(Act);
+    internal int AnswerFor(DirectorPrompt prompt)
+    {
+        if (VersionMismatch) return -1;
+        // A removed or moved question must not turn a stale preset into an implicit first choice.
+        bool unmatched = Act.Choices.Any(c => !Node.Choices.Prompts.Any(p => p.Key == c.Prompt));
+        return DirectorTiming.Answer(prompt, Act, Original, Mode == DirectorMode.Cinema && !unmatched
+            ? Script.Fallback : DirectorFallback.Manual);
+    }
 
     private bool OnRoute(DirectorNode node, IReadOnlySet<string> used)
     {
@@ -223,16 +230,14 @@ internal sealed class DirectorSession(DirectorScript script, DirectorStoryGraph 
 
 internal static class DirectorTiming
 {
-    internal static int ReadingTicks(int characters, int speed) =>
-        Math.Max(27, (int)Math.Round(Math.Clamp(90 + characters * 2.5, 108, 210) / Math.Max(speed, 1)));
+    internal const int DrawTimeout = 120;
     internal const int HighlightTicks = 48;
     internal const int InterludeTicks = 84;
     internal const int WeddingTicks = 150;
 
     internal static int Answer(DirectorPrompt prompt, DirectorAct act, DirectorBaseline original, DirectorFallback fallback)
     {
-        var selected = act.Choices.FirstOrDefault(c => c.Prompt == prompt.Key);
-        if (selected is not null) return prompt.Valid(selected) ? selected.Option : -1;
+        if (act.Choices.Any(c => c.Prompt == prompt.Key)) return prompt.Preset(act)?.Option ?? -1;
         if (fallback == DirectorFallback.Manual || prompt.Impact != DirectorImpact.Ordinary || prompt.Options.Length == 0) return -1;
         int chosen = prompt.Original(original.Answers, original.Mail);
         if (chosen >= 0) return chosen;

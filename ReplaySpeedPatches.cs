@@ -73,6 +73,9 @@ internal static class ReplaySpeedPatches
         harmony.Patch(eventDrawAfterMap,
             prefix: new HarmonyMethod(typeof(ReplaySpeedPatches), nameof(BeforeEventDrawAfterMap)),
             finalizer: new HarmonyMethod(typeof(ReplaySpeedPatches), nameof(AfterEventDrawAfterMap)));
+        harmony.Patch(AccessTools.Method(typeof(Event), nameof(Event.receiveMouseClick), [typeof(int), typeof(int)]),
+            prefix: new HarmonyMethod(typeof(ReplaySpeedPatches), nameof(BeforeEventDrawAfterMap)),
+            finalizer: new HarmonyMethod(typeof(ReplaySpeedPatches), nameof(AfterEventDrawAfterMap)));
         string owner = harmony.Id;
         if (Harmony.GetPatchInfo(eventUpdate)?.Prefixes.Any(patch => patch.owner == owner) != true
             || Harmony.GetPatchInfo(eventUpdate)?.Finalizers.Any(patch => patch.owner == owner) != true
@@ -174,7 +177,8 @@ internal static class ReplaySpeedPatches
 
     private static void BeforeEventDrawAfterMap(Event __instance, out bool? __state)
     {
-        __state = replay.ShouldHideSceneUi && replay.OwnsEvent(__instance) ? __instance.skippable : null;
+        __state = (replay.ShouldHideSceneUi || replay.CinemaEnabled) && replay.OwnsEvent(__instance)
+            ? __instance.skippable : null;
         if (__state.HasValue)
             __instance.skippable = false;
     }

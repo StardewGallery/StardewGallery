@@ -29,15 +29,17 @@ internal sealed partial class ReplayCoordinator
     internal bool WaitingForAnswer => cinema?.Waiting == true;
     internal bool HighlightingAnswer => cinema?.Highlighting == true;
     internal int DirectorHighlight(DialogueBox dialogue) =>
-        DirectorControls && director?.Mode == DirectorMode.Cinema ? cinema?.HighlightFor(dialogue) ?? -1 : -1;
+        DirectorControls ? cinema?.HighlightFor(dialogue) ?? -1 : -1;
     internal void ObserveDirectorChoices(DialogueBox dialogue) => cinema?.ObserveDraw(dialogue);
+    private int CardLength => CinemaEnabled ? (wedding == null ? 96 : 168)
+        : wedding == null ? DirectorTiming.InterludeTicks : DirectorTiming.WeddingTicks;
 
     internal float InterludeOpacity
     {
         get
         {
-            int length = wedding == null ? DirectorTiming.InterludeTicks : DirectorTiming.WeddingTicks;
-            return Math.Clamp(Math.Min(cardTicks, length - cardTicks + 1) / 10f, 0f, 1f);
+            int fade = CinemaEnabled ? (wedding == null ? 21 : 30) : 10;
+            return Math.Clamp(Math.Min(cardTicks, CardLength - cardTicks + 1) / (float)fade, 0f, 1f);
         }
     }
 
@@ -126,7 +128,7 @@ internal sealed partial class ReplayCoordinator
     private void BeginInterlude()
     {
         DirectorSession show = director!;
-        ticks = quietTicks = dialogueAutoTicks = 0;
+        ticks = quietTicks = 0;
         activeIdentity = null;
         activeReplayEvent = null;
         replayEventLocation = null;
@@ -142,7 +144,7 @@ internal sealed partial class ReplayCoordinator
         estimatedTotal = show.Total;
         wedding = show.WeddingCharacter();
         if (wedding != null && HasWeddingPhoto?.Invoke(wedding) != true) wedding = null;
-        cardTicks = wedding == null ? DirectorTiming.InterludeTicks : DirectorTiming.WeddingTicks;
+        cardTicks = CardLength;
         directorStage = DirectorStage.Interlude;
         Game1.freezeControls = true;
         Game1.player.Halt();
@@ -160,15 +162,21 @@ internal sealed partial class ReplayCoordinator
     {
         if (Show is not { } show) return;
         show.Mode = show.Mode == DirectorMode.Interactive ? DirectorMode.Cinema : DirectorMode.Interactive;
-        dialogueAutoTicks = 0;
-        cinema?.Reset();
+        cinema?.Restart();
+        lastDecision = null;
+        Presentation?.Decision("mode-" + show.Mode);
         Game1.playSound("smallSelect");
     }
+
+    internal void InvalidateHighlight() => cinema?.Suspend();
 
     internal void PlayerTakesOver()
     {
         if (Game1.activeClickableMenu is DialogueBox dialogue)
+        {
+            if (dialogue is CinemaDialogueBox screen && !screen.TakeControl()) return;
             cinema?.Cancel(dialogue);
+        }
     }
 
     internal bool ControlDirector(DirectorExit cause)
@@ -244,7 +252,7 @@ internal sealed partial class ReplayCoordinator
                 if (wedding != null)
                 {
                     wedding = null;
-                    cardTicks = DirectorTiming.InterludeTicks;
+                    cardTicks = CardLength;
                     return true;
                 }
                 if (request.Refresh() is { } updated)
@@ -345,17 +353,45 @@ internal sealed partial class ReplayCoordinator
         }
     }
 
+    private string? pauseReason, lastDecision;
     private void UpdateCinema()
     {
-        if (PlayingEvent is not { } playing || PlayingEvent.playerControlSequence || scenePaused
-            || Game1.activeClickableMenu is not DialogueBox dialogue || Game1.locationRequest != null
-            || Game1.globalFade || Game1.nonWarpFade || Game1.fadeToBlackAlpha > 0
-            || Game1.game1?.IsActive == false)
+        if (PlayingEvent is not { } playing || Game1.activeClickableMenu == null)
         {
             cinema?.Reset();
+            pauseReason = lastDecision = null;
             return;
         }
-        cinema?.Update(director!, playing, dialogue, speedMultiplier);
+        if (Game1.activeClickableMenu is not DialogueBox dialogue)
+        {
+            // A temporary covering menu must not turn a manual decision back into a preset.
+            cinema?.Suspend();
+            if (pauseReason != "menu") Presentation?.Decision("paused-menu");
+            pauseReason = "menu";
+            lastDecision = null;
+            return;
+        }
+        cinema ??= new DirectorAutoResponder();
+        string? blocked = playing.playerControlSequence ? "player-control" : scenePaused ? "freeze"
+            : Game1.locationRequest != null ? "warp" : Game1.globalFade || Game1.nonWarpFade || Game1.fadeToBlackAlpha > 0 ? "fade"
+            : Game1.game1?.IsActive == false ? "focus" : dialogue.GetChildMenu() != null ? "child" : null;
+        if (blocked != null)
+        {
+            cinema.Suspend();
+            if (blocked != pauseReason) Presentation?.Decision("paused-" + blocked);
+            pauseReason = blocked;
+            lastDecision = null;
+            return;
+        }
+        pauseReason = null;
+        if (Presentation != null) cinema.Settings = Presentation.Settings;
+        cinema.AutoRead = AutoRead;
+        cinema.Update(director, playing, dialogue, speedMultiplier);
+        if (lastDecision != cinema.Reason)
+        {
+            lastDecision = cinema.Reason;
+            Presentation?.Decision(lastDecision);
+        }
     }
 
     private void ResetDirector()
@@ -364,6 +400,7 @@ internal sealed partial class ReplayCoordinator
         directorRequest = null;
         director = null;
         cinema = null;
+        pauseReason = lastDecision = null;
         wedding = null;
         estimatedTotal = cardTicks = 0;
     }

@@ -3,7 +3,7 @@ using StardewModdingAPI.Utilities;
 
 namespace StardewGallery;
 
-internal sealed class ModConfig
+internal sealed class ModConfig : CinemaSettings
 {
     private string scenicRotationMode = "SmartAffinity";
     public string ScenicRotationMode

@@ -8,7 +8,8 @@ namespace StardewGallery;
 internal sealed partial class GalleryDirectorMenu
 {
     private static readonly Color Umber = new(117, 66, 31), Teal = new(24, 89, 75), Red = new(154, 51, 31);
-    private static readonly Rectangle Still = new(915, 186, 562, 210);
+    // The decorative frame extends above and below the photo. Keep the credits outside it.
+    private static readonly Rectangle Still = new(915, 212, 562, 197);
     private bool FocusVisible => keyboard || Game1.options.snappyMenus && Game1.options.gamepadControls;
 
     public override void draw(SpriteBatch b)
@@ -35,6 +36,8 @@ internal sealed partial class GalleryDirectorMenu
         DrawPreview(b);
         if (!modal)
         {
+            if (Node is { } current && new Rectangle(879, 104, 628, 78).Contains(cursor))
+                tip = Title(current) + "\n" + Credits(current);
             upperRightCloseButton?.draw(b);
             GalleryDrawing.DrawCentered(b, messageTicks > 0 ? message
                 : D("summary", new { count = playableCount, keys = keyCount }), new(886, 688, 616, 36), messageTicks > 0 ? Teal : Umber);
@@ -166,8 +169,8 @@ internal sealed partial class GalleryDirectorMenu
         {
             GalleryUiSkin.DrawBadge(b, UiBadge.Branch, new(881, 118, 33, 33));
             string title = D("act", new { number = draft.Selected + 1 }) + GalleryDrawing.TextSeparator + Title(node);
-            GalleryDrawing.DrawEllipsized(b, title, new(923, 108, 365, 50), 1);
-            GalleryDrawing.DrawLeftFitted(b, Credits(node), new(1296, 113, 207, 42), Umber);
+            GalleryDrawing.DrawEllipsized(b, title, new(923, 106, 578, 42), 1);
+            GalleryDrawing.DrawEllipsized(b, Credits(node), new(923, 147, 578, 34), .9f);
             var cover = view.Photos.Cover(act.Identity);
             if (cover != null) GalleryPhotos.DrawCover(b, cover, Still, Color.White);
             else if (node.Entry.Ownership.Owners.FirstOrDefault() is { } owner
@@ -187,8 +190,8 @@ internal sealed partial class GalleryDirectorMenu
                 GalleryDrawing.DrawLeftFitted(b, D("single"), new(889, 444, 345, 48), Umber);
             if (node.Choices.Prompts.Count == 0)
                 GalleryDrawing.DrawLeftFitted(b, D("linear"), new(889, 505, 345, 48), Umber);
-            string? warning = Reason(node);
-            GalleryDrawing.DrawLeftFitted(b, warning ?? D(node.Choices.Versions.Count > 0 ? "version-tip" : "prompt-tip"),
+            string? warning = Reason(node) ?? (node.Choices.HasInvalid(act) ? D("stale") : null);
+            GalleryDrawing.DrawLeftFitted(b, warning ?? (node.Choices.Prompts.Count == 0 && node.Choices.Versions.Count > 0 ? D("version-tip") : PromptTip),
                 new(888, 560, 612, 42), warning == null ? Umber : Red);
         }
         else
