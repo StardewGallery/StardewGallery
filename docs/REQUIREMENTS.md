@@ -35,7 +35,7 @@
    - 详情页配乐试听不改变真实已听曲目（`songsHeard`）；沙盒回放选项体验不改变真实回答记录（`dialogueQuestionsAnswered`）。
    - 判断不了的如实标为“未知”；含未知条件时绝不误报为“可偶遇”。
    - 与游戏 1.6.15 实际判定不一致视为缺陷。
-3. **离线。** 完全不联网。
+3. **离线。** 画廊自身不联网。`manifest.json` 通过 `UpdateKeys` 声明 Nexus Mods（52588）和 GitHub（`StardewGallery/StardewGallery`）两个更新来源，由 SMAPI 按其设置检查更新。
 4. **不干预其他 Mod 与存档资产。**
    - 不补丁 SMAPI 或其他 Mod 的内部实现。
    - 回放期间的保护与分支路由拦截只作用于画廊自己发起的回放事件实例。

@@ -4,13 +4,13 @@
 
 *宣传插画由 AI 生成 / Promotional artwork generated with AI*
 
-> **最新版本 2.15.1** · 1× 可自动翻页，互动连播会执行预选，影院默认整句淡入。[版本说明](docs/RELEASE_2.15.1_NOTES.md)
+> **最新版本 2.15.2** · SMAPI 现在可以同时检查 Nexus Mods 和 GitHub Releases 上的画廊更新。[版本说明](docs/RELEASE_2.15.2_NOTES.md)
 >
-> **Latest release 2.15.1** · Auto-advance works at 1×, Interactive shows honor presets, and captions fade in as complete lines. [Release notes](docs/RELEASE_2.15.1_NOTES.md)
+> **Latest release 2.15.2** · SMAPI can now check both Nexus Mods and GitHub Releases for Stardew Gallery updates. [Release notes](docs/RELEASE_2.15.2_NOTES.md)
 
 Copyright (C) 2026 Ayulog. Licensed under the GNU General Public License v3.0.
 
-[中文说明](#中文) · [English](#english) · [下载 / Download 2.15.1](https://github.com/StardewGallery/StardewGallery/releases/tag/v2.15.1) · [更新日志 / Changelog](CHANGELOG.md)
+[中文说明](#中文) · [English](#english) · [Nexus Mods](https://www.nexusmods.com/stardewvalley/mods/52588) · [GitHub Releases](https://github.com/StardewGallery/StardewGallery/releases/latest) · [更新日志 / Changelog](CHANGELOG.md)
 
 ---
 

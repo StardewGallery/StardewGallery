@@ -1,5 +1,10 @@
 # Changelog / 更新日志
 
+## 2.15.2 - 2026-12-26 - SMAPI update checks / SMAPI 更新检查
+
+- 新增 Nexus Mods（52588）更新来源，保留 GitHub Releases。安装本版后，SMAPI 可同时检查两处的后续更新。画廊自身仍保持离线。
+- Added Nexus Mods (52588) alongside GitHub Releases. Once you install this version, SMAPI can check both sites for future updates. Stardew Gallery itself stays offline.
+
 ## 2.15.1 - 2026-12-25 - Cinema presentation / 沉浸式电影放映
 
 本次公开版包含 2.15.0 本地构建中的全部影院功能。 / This release includes all cinema features from the local 2.15.0 build.

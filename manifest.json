@@ -1,13 +1,14 @@
 {
   "Name": "Stardew Gallery",
   "Author": "Ayulog",
-  "Version": "2.15.1",
+  "Version": "2.15.2",
   "Description": "Collect NPC heart stories, look up story prerequisites, and revisit experienced stories with replay photos and covers.",
   "UniqueID": "Ayulog.StardewGallery",
   "EntryDll": "StardewGallery.dll",
   "MinimumApiVersion": "4.5.2",
   "MinimumGameVersion": "1.6.15",
   "UpdateKeys": [
+    "Nexus:52588",
     "GitHub:StardewGallery/StardewGallery"
   ],
   "Dependencies": [
